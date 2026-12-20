@@ -69,7 +69,9 @@ export function binPrec(op: BinOp): number {
 export interface RenderCtx extends ScopeContext {
   ctx: Ctx;
   returnType?: JType;
+  thrownVariables?: Map<string, JType>;
   className: string;
+  outerParameter?: string;
   slotTypes: Map<number, JType>;
   refs: Set<string>;
   nameResolver?: (internal: string) => string;
@@ -81,8 +83,7 @@ export interface RenderCtx extends ScopeContext {
 }
 
 export interface AnonInfo {
-  superInternal: string;
-  dropFirstArg: boolean;
+  superType: Extract<JType, { kind: 'class' }>;
   captureFields?: { name: string; index: number; type: JType }[];
   superArgIndices?: number[];
   renderMembers: (captures: ReadonlyMap<string, Expr>) => string[];

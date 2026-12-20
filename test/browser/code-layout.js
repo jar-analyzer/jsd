@@ -1,4 +1,5 @@
 import { renderSource } from '../../docs/view.js';
+import { checkWorkspace } from './workspace.js';
 
 const results = [];
 const wrap = document.getElementById('codeWrap');
@@ -33,16 +34,16 @@ const gutter = () => {
   );
   return bounds;
 };
-const test = (name, run) => {
+const test = async (name, run) => {
   try {
-    run();
+    await run();
     results.push({ name, passed: true });
   } catch (error) {
     results.push({ name, passed: false, error: error.message });
   }
 };
 
-test('line numbers stay at the left when switching between short and long sources', () => {
+await test('line numbers stay at the left when switching between short and long sources', () => {
   for (const source of ['x', 'x'.repeat(400), 'class Example {}']) {
     render(source);
     wrap.scrollLeft = 0;
@@ -55,7 +56,7 @@ test('line numbers stay at the left when switching between short and long source
   }
 });
 
-test('resizing the code pane does not stretch the line-number column', () => {
+await test('resizing the code pane does not stretch the line-number column', () => {
   render('class Example {}');
   const original = document.body.style.width;
   try {
@@ -72,7 +73,7 @@ test('resizing the code pane does not stretch the line-number column', () => {
   }
 });
 
-test('horizontal scrolling keeps an opaque gutter over the source', () => {
+await test('horizontal scrolling keeps an opaque gutter over the source', () => {
   render('x'.repeat(600));
   check(wrap.scrollWidth > wrap.clientWidth, 'fixture must overflow horizontally');
   for (const offset of [
@@ -94,7 +95,7 @@ test('horizontal scrolling keeps an opaque gutter over the source', () => {
   gutter();
 });
 
-test('highlighted and scrolled multi-line sources remain aligned with their line numbers', () => {
+await test('highlighted and scrolled multi-line sources remain aligned with their line numbers', () => {
   for (const count of [9, 1000]) {
     const source = Array.from({ length: count }, () => 'class Example {}').join('\n');
     render(source);
@@ -113,6 +114,7 @@ test('highlighted and scrolled multi-line sources remain aligned with their line
   }
 });
 
+await checkWorkspace(test, check);
 const output = document.createElement('script');
 output.id = 'layout-results';
 output.type = 'application/json';

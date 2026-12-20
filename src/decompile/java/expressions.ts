@@ -1,7 +1,13 @@
 import type { Expr } from '../../ast/ast.js';
 import { expressionType } from '../../ast/types.js';
-import { parseMethodDescriptor, parseSignature, type JType } from '../../classfile/types.js';
+import {
+  parseClassSignature,
+  parseMethodDescriptor,
+  parseSignature,
+  type JType,
+} from '../../classfile/types.js';
 import { type Ctx, typeKey } from '../context.js';
+import { adaptGenericValue, declaredFieldType, erasedObject } from './generic-values.js';
 import { adaptCallArgument, adaptPrimitiveValue } from '../calls.js';
 import { directCollectionCall } from '../collection-calls.js';
 import { ctorHasOuterParam } from '../classgen/methodsig.js';
@@ -15,35 +21,60 @@ export function prepareExpression(
   if (e.kind === 'invoke' && !e.bootstrap) {
     const method = ctx.methodInfo(e.owner, e.name, e.descriptor)?.m;
     const generic = method?.signature ? parseSignature(method.signature) : undefined;
+    const methodSignature = generic && !('kind' in generic) ? generic : undefined;
     const cls = ctx.lookup(e.owner);
     const delegation = e.name === '<init>' && e.owner === currentClass && e.target?.kind === 'this';
     const outerPrefix = delegation && cls && method && ctorHasOuterParam(cls, method) ? 1 : 0;
     const sourceParams =
       outerPrefix === 1 &&
-      generic &&
-      !('kind' in generic) &&
-      generic.params.length + outerPrefix === e.args.length
-        ? generic.params
+      methodSignature &&
+      methodSignature.params.length + outerPrefix === e.args.length
+        ? methodSignature.params
         : undefined;
     const constructorVariables = new Set(
-      sourceParams && generic && !('kind' in generic)
-        ? generic.typeParams.map((type) => type.name)
-        : [],
+      sourceParams && methodSignature ? methodSignature.typeParams.map((type) => type.name) : [],
     );
-    const receiver = e.target ? expressionType(e.target) : undefined;
+    const receiver = e.target ? expressionType(e.target, (slot) => locals?.get(slot)) : undefined;
     const directCollection = directCollectionCall(e, ctx, currentClass);
-    const raw =
-      receiver?.kind === 'class' &&
-      !receiver.args?.length &&
-      !ctx.methodInfo(e.owner, e.name, e.descriptor)?.m.signature;
+    const descriptor = parseMethodDescriptor(e.descriptor);
+    const raw = receiver?.kind === 'class' && !receiver.args?.length && !method?.signature;
+    const superSignature =
+      e.superCall && e.name === '<init>' && !cls && currentClass
+        ? ctx.lookup(currentClass)?.signature
+        : undefined;
+    let superArguments: JType[] | undefined;
+    if (superSignature) {
+      try {
+        const parent = parseClassSignature(superSignature).superType;
+        if (parent.kind === 'class' && parent.name === e.owner) superArguments = parent.args;
+      } catch {}
+    }
     const args = e.args.map((arg, i) => {
       const parameter = sourceParams?.[i - outerPrefix];
+      const actual = expressionType(arg, (slot) => locals?.get(slot));
+      if (actual && superArguments?.some((type) => typeKey(type) === typeKey(actual))) {
+        const erased = descriptor.params[i];
+        if (erased?.kind === 'class' && erased.name === 'java/lang/Object') return arg;
+      }
       if (
         parameter &&
         parameter.kind !== 'prim' &&
         !usesTypeVariable(parameter, constructorVariables)
       )
         return { kind: 'cast' as const, jtype: parameter, expr: arg };
+      const formal = descriptor.params[i];
+      const declared = methodSignature?.params[i];
+      if (
+        e.name !== '<init>' &&
+        arg.kind === 'invoke' &&
+        methodSignature?.typeParams.length &&
+        declared?.kind === 'class' &&
+        declared.args?.length &&
+        formal?.kind === 'class' &&
+        actual?.kind === 'class' &&
+        formal.name === actual.name
+      )
+        return { kind: 'cast' as const, jtype: formal, expr: arg };
       return adaptCallArgument(
         arg,
         e.descriptor,
@@ -53,59 +84,138 @@ export function prepareExpression(
         e.name,
         raw,
         !directCollection,
-        expressionType(arg, (slot) => locals?.get(slot)),
+        actual,
       );
     });
+    const member = ctx.innerClass(e.owner);
+    const erasedArgs = args.some(
+      (arg, i) =>
+        erasedObject(descriptor.params[i]) &&
+        erasedObject(expressionType(arg, (slot) => locals?.get(slot))),
+    );
+    if (erasedArgs && e.mode === 'static' && (!method || methodSignature?.typeParams.length)) {
+      args.forEach((arg, i) => {
+        const actual = expressionType(arg, (slot) => locals?.get(slot));
+        const formal = descriptor.params[i];
+        if (
+          actual?.kind === 'class' &&
+          actual.args?.some((a) => a.kind === 'wildcard') &&
+          formal?.kind === 'class' &&
+          formal.name === actual.name
+        )
+          args[i] = { kind: 'cast', jtype: formal, expr: arg };
+      });
+    }
     const ownerType: JType = { kind: 'class', name: e.owner };
+    if (member?.outer && !(member.access & 0x0008))
+      ownerType.owner = { kind: 'class', name: member.outer };
     const rawTarget =
       e.target &&
       ['local', 'cast', 'new'].includes(e.target.kind) &&
       sameRawReferenceType(receiver, ownerType);
+    const eraseReceiver =
+      !directCollection &&
+      erasedArgs &&
+      e.name !== '<init>' &&
+      ((receiver?.kind === 'class' &&
+        receiver.args?.some((a) => a.kind === 'wildcard' || a.kind === 'typevar')) ||
+        methodSignature?.params.some((p) => p.kind === 'typevar'));
+    const adaptedReference = args.some(
+      (arg, i) => arg !== e.args[i] && arg.kind === 'cast' && arg.jtype.kind !== 'prim',
+    );
     const target =
-      e.target &&
-      !e.superCall &&
-      !rawTarget &&
-      !ctx.lookup(e.owner) &&
-      args.some((arg, i) => arg !== e.args[i] && arg.kind === 'cast' && arg.jtype.kind !== 'prim')
+      e.target && !e.superCall && !rawTarget && (eraseReceiver || (!cls && adaptedReference))
         ? {
             kind: 'cast' as const,
             jtype: ownerType,
             expr: e.target,
           }
         : e.target;
-    const ret = parseMethodDescriptor(e.descriptor).ret;
-    const genericResult =
-      generic && !('kind' in generic) && !sameRawReferenceType(generic.ret, ret);
+    const ret = descriptor.ret;
+    const genericResult = methodSignature && !sameRawReferenceType(methodSignature.ret, ret);
     const eraseResult =
       ret.kind !== 'prim' &&
-      (!!genericResult ||
-        (!ctx.lookup(e.owner) &&
-          (directCollection?.eraseResult ||
-            args.some(
-              (arg, i) => arg !== e.args[i] && arg.kind === 'cast' && arg.jtype.kind !== 'prim',
-            ))));
+      (!!genericResult || (!cls && (directCollection?.eraseResult || adaptedReference)));
     return { ...e, target, args, eraseResult };
   }
-  if (e.kind === 'new')
+  if (e.kind === 'new') {
+    const params = e.descriptor ? parseMethodDescriptor(e.descriptor).params : [];
     return {
       ...e,
-      args: e.args.map((arg, i) =>
-        adaptCallArgument(
-          arg,
-          e.descriptor,
-          i,
-          ctx,
-          e.owner,
-          '<init>',
-          false,
-          true,
-          expressionType(arg, (slot) => locals?.get(slot)),
-        ),
-      ),
+      args: e.args.map((arg, i) => {
+        const param = params[i];
+        const actual = expressionType(arg, (slot) => locals?.get(slot));
+        if (
+          arg.kind === 'local' &&
+          actual?.kind === 'class' &&
+          actual.name === 'java/lang/Object' &&
+          (param?.kind === 'array' ||
+            (param?.kind === 'class' && param.name !== 'java/lang/Object'))
+        ) {
+          return { kind: 'cast' as const, jtype: param, expr: arg };
+        }
+        return adaptCallArgument(arg, e.descriptor, i, ctx, e.owner, '<init>', false, true, actual);
+      }),
     };
+  }
   if (e.kind === 'assign-expr' && e.target.kind === 'field') {
     const type = e.target.jtype ?? ctx.fieldTypeInfo(e.target.owner, e.target.name);
+    const target = e.target.target;
+    const declared = declaredFieldType(ctx, e.target.owner, e.target.name);
+    if (declared && (!target || target.kind === 'this') && e.target.owner === currentClass)
+      return { ...e, expr: adaptGenericValue(e.expr, declared, locals) };
+    if (
+      target &&
+      declared &&
+      (e.expr.kind === 'invoke' ||
+        e.expr.kind === 'array-load' ||
+        erasedObject(expressionType(e.expr, (slot) => locals?.get(slot))))
+    ) {
+      const receiver = expressionType(target, (slot) => locals?.get(slot));
+      const { owner } = e.target;
+      if (
+        receiver?.kind === 'class' &&
+        receiver.name === owner &&
+        receiver.args?.length &&
+        (declared.kind === 'typevar' || declared.kind === 'class')
+      )
+        return {
+          ...e,
+          target: {
+            ...e.target,
+            target: { kind: 'cast', jtype: { kind: 'class', name: owner }, expr: target },
+          },
+        };
+    }
     if (type) return { ...e, expr: adaptPrimitiveValue(e.expr, type) };
+  }
+  if (e.kind === 'assign-expr' && e.target.kind === 'array') {
+    const type = expressionType(e.target.array, (slot) => locals?.get(slot));
+    if (type?.kind === 'array' && type.elem.kind === 'prim' && type.elem.name === 'boolean')
+      return { ...e, expr: prepareReturnValue(e.expr, type.elem, locals) };
+    if (type?.kind === 'array') return { ...e, expr: adaptGenericValue(e.expr, type.elem, locals) };
+  }
+  if (e.kind === 'binary' && (e.op === '==' || e.op === '!=')) {
+    const literal =
+      e.left.kind === 'class-literal'
+        ? 'left'
+        : e.right.kind === 'class-literal'
+          ? 'right'
+          : undefined;
+    if (literal) {
+      const other = expressionType(e[literal === 'left' ? 'right' : 'left'], (slot) =>
+        locals?.get(slot),
+      );
+      if (
+        other?.kind === 'class' &&
+        other.name === 'java/lang/Class' &&
+        other.args?.some((arg) => arg.kind !== 'wildcard' || arg.bound || arg.superBound)
+      )
+        return {
+          ...e,
+          [literal]: { kind: 'cast', jtype: { kind: 'class', name: other.name }, expr: e[literal] },
+        };
+    }
   }
   if (e.kind === 'array-init')
     return { ...e, values: e.values.map((value) => adaptConst(value, e.elemType)) };
@@ -142,11 +252,9 @@ export function prepareReturnValue(
   type?: JType,
   locals?: ReadonlyMap<number, JType>,
 ): Expr {
+  if (type?.kind !== 'prim') return adaptGenericValue(expr, type, locals);
   const actual = expressionType(expr, (slot) => locals?.get(slot));
-  if (type && genericArrayOrVariable(type) && (!actual || typeKey(actual) !== typeKey(type)))
-    return { kind: 'cast', jtype: type, expr };
   if (
-    type?.kind === 'prim' &&
     type.name === 'boolean' &&
     actual?.kind === 'prim' &&
     actual.name !== 'boolean' &&
@@ -160,17 +268,11 @@ export function prepareReturnValue(
       jtype: { kind: 'prim', name: 'int' },
     };
   }
-  return type
-    ? adaptPrimitiveValue(
-        expr,
-        type,
-        expressionType(expr, (slot) => locals?.get(slot)),
-      )
-    : expr;
-}
-
-function genericArrayOrVariable(type: JType): boolean {
-  return type.kind === 'typevar' || (type.kind === 'array' && genericArrayOrVariable(type.elem));
+  return adaptPrimitiveValue(
+    expr,
+    type,
+    expressionType(expr, (slot) => locals?.get(slot)),
+  );
 }
 
 function adaptConst(v: Expr, targetType: JType): Expr {

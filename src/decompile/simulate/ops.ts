@@ -21,7 +21,6 @@ import {
   isPrimChar,
   primOf,
   arithType,
-  isSuperOwner,
   isLoadOp,
   isWideRet,
   constType,
@@ -490,7 +489,7 @@ export const opsPart: ThisType<Simulator> &
           ref.owner !== this.cls.name &&
           (this.cls.superName === ref.owner ||
             this.cls.interfaces.includes(ref.owner) ||
-            isSuperOwner(ref.owner));
+            target.kind === 'this');
         if (returns) {
           stack.push(
             {

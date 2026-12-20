@@ -8,10 +8,18 @@ export function setupFind(getSource) {
   const input = $('findInput');
   let current = -1;
   let result = { matches: [], limited: false };
+  let limit = 2000;
+  let rendered = -1;
   let timer;
   function select(index, scroll = false) {
     const count = result.matches.length;
     current = count ? (index + count) % count : -1;
+    const offset = Math.floor(Math.max(0, current) / 2000) * 2000;
+    const root = $('code').querySelector('.src');
+    if (root && rendered !== offset) {
+      highlightMatches(root, result.matches.slice(offset, offset + 2000), offset);
+      rendered = offset;
+    }
     for (const mark of $('code').querySelectorAll('.find-match'))
       mark.classList.toggle('active', Number(mark.dataset.hit) === current);
     $('findCount').textContent = !input.value
@@ -33,12 +41,16 @@ export function setupFind(getSource) {
       close(false);
       return;
     }
-    result = findMatches(getSource(), input.value, {
-      matchCase: $('findCase').getAttribute('aria-pressed') === 'true',
-      wholeWord: $('findWord').getAttribute('aria-pressed') === 'true',
-    });
-    const root = $('code').querySelector('.src');
-    if (root) highlightMatches(root, result.matches);
+    result = findMatches(
+      getSource(),
+      input.value,
+      {
+        matchCase: $('findCase').getAttribute('aria-pressed') === 'true',
+        wholeWord: $('findWord').getAttribute('aria-pressed') === 'true',
+      },
+      limit,
+    );
+    rendered = -1;
     select(Math.max(0, Math.min(current, result.matches.length - 1)), scroll);
   }
   function open() {
@@ -52,15 +64,28 @@ export function setupFind(getSource) {
     input.select();
   }
   function close(focus = true) {
+    limit = 2000;
     clearTimeout(timer);
     panel.hidden = true;
     const root = $('code').querySelector('.src');
     if (root) clearMatches(root);
     if (focus) $('codeWrap').focus({ preventScroll: true });
   }
+  function reveal(query, options, index) {
+    clearTimeout(timer);
+    input.value = query;
+    limit = Math.max(2000, options.limit ?? 0, index + 1);
+    $('findCase').setAttribute('aria-pressed', String(options.matchCase));
+    $('findWord').setAttribute('aria-pressed', String(options.wholeWord));
+    panel.hidden = false;
+    current = index;
+    refresh(true);
+    $('codeWrap').focus({ preventScroll: true });
+  }
   $('btnFind').addEventListener('click', open);
   $('findClose').addEventListener('click', () => close());
   input.addEventListener('input', () => {
+    limit = 2000;
     clearTimeout(timer);
     current = 0;
     timer = setTimeout(() => refresh(true), 80);
@@ -86,7 +111,12 @@ export function setupFind(getSource) {
     }
   });
   document.addEventListener('keydown', (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && getSource()) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'f' &&
+      getSource()
+    ) {
       event.preventDefault();
       open();
     }
@@ -95,5 +125,5 @@ export function setupFind(getSource) {
       select(current + (event.shiftKey ? -1 : 1), true);
     }
   });
-  return { refresh, close };
+  return { refresh, close, reveal };
 }

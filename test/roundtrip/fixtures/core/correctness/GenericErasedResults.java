@@ -27,6 +27,18 @@ public class GenericErasedResults {
     return identity(value);
   }
 
+  static <E> E copyLast(Box<E> target, List<? extends E> values, boolean readField) {
+    for (E value : values) target.value = identity(value);
+    E result;
+    if (readField) {
+      result = identity(target.value);
+      target.value = null;
+    } else {
+      result = target.get();
+    }
+    return result;
+  }
+
   static <T> T create() {
     return (T) "made";
   }
@@ -73,8 +85,10 @@ public class GenericErasedResults {
     System.out.println(created);
     System.out.println(pickArray((Object[]) arrayIdentity(new String[] { "array" })));
     System.out.println(pickArray(arrayDelegate(new String[] { "array" })));
+    System.out.println(pick((Object) copyLast(box, values, true)));
     ((List) values).set(0, Integer.valueOf(7));
     Iterator<String> polluted = values.iterator();
     System.out.println(pick((Object) polluted.next()));
+    System.out.println(pick((Object) copyLast(box, values, false)));
   }
 }

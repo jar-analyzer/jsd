@@ -1,4 +1,5 @@
 import { isAnonymousClass } from '../classfile/names.js';
+import { anonymousBaseType } from './classgen/methodsig.js';
 import { walkExpr, walkStmt, walkStmtExprs, type Expr, type Stmt } from '../ast/ast.js';
 import { expressionType } from '../ast/types.js';
 import type { Instr } from '../bytecode/decode.js';
@@ -222,14 +223,9 @@ export function applyCodeTypeAnnotations(
             let typeEntry = entry;
             if (expr.kind === 'new') {
               const allocated = ctx.lookup(expr.owner);
-              type = {
-                kind: 'class',
-                name:
-                  allocated && isAnonymousClass(allocated)
-                    ? (allocated.interfaces[0] ?? allocated.superName ?? expr.owner)
-                    : expr.owner,
-              };
+              type = { kind: 'class', name: expr.owner };
               if (allocated && isAnonymousClass(allocated)) {
+                type = anonymousBaseType(allocated);
                 const key = (value: unknown) =>
                   JSON.stringify(value, (_, value) =>
                     typeof value === 'bigint' ? `${value}n` : value,

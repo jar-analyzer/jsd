@@ -1,6 +1,7 @@
 import { Expr, Stmt } from '../../ast/ast.js';
 import type { WalkCtx } from './types.js';
 import { negate, or, and, isNegatedForm, canon } from './conditions.js';
+import { dominatesP } from './stmtstrip.js';
 import type { Structurer } from './index.js';
 
 export const ifPart: ThisType<Structurer> &
@@ -14,12 +15,22 @@ export const ifPart: ThisType<Structurer> &
     | 'terminatingArm'
   > = {
   tryBoolValueRegion(entry: number): { expr: Expr; slot: number; name: string } | null {
+    const join = this.cfg.ipdom[entry];
+    if (join < 0 || join >= this.cfg.blocks.length || this.claimed[join]) return null;
     const memo = new Map<number, Expr | null>();
     let slot: number | null = null;
     let slotName: string | null = null;
     const leafVal = (b: number): Expr | null => {
       const st = this.sim.stmts[b];
       if (st.length !== 1) return null;
+      const term = this.t(b);
+      const successors = this.cfg.blocks[b].succs;
+      if (
+        (term.t !== 'none' && term.t !== 'goto') ||
+        successors.length !== 1 ||
+        successors[0] !== join
+      )
+        return null;
       const s0 = st[0];
       if (
         s0.kind !== 'expr' ||
@@ -43,7 +54,7 @@ export const ifPart: ThisType<Structurer> &
     const isFalse = (e: Expr): boolean =>
       e.kind === 'const' && e.ctype === 'boolean' && e.value === false;
     const bv = (b: number, depth: number): Expr | null => {
-      if (depth > 24) return null;
+      if (depth > 24 || b === join || (b !== entry && this.claimed[b])) return null;
       if (memo.has(b)) return memo.get(b)!;
       memo.set(b, null);
       let result: Expr | null = null;
@@ -73,14 +84,18 @@ export const ifPart: ThisType<Structurer> &
     };
     const expr = bv(entry, 0);
     if (expr === null || slot === null || slotName === null) return null;
-    let leaves = 0;
-    for (const [, v] of memo) if (v !== null) leaves++;
-    if (leaves < 2) return null;
+    for (const b of memo.keys()) {
+      if (b !== entry && this.cfg.blocks[b].preds.some((p) => !memo.has(p))) return null;
+    }
     for (const b of memo.keys()) this.claimed[b] = true;
     return { expr, slot, name: slotName };
   },
 
-  resolveIf(b: number, nodes: Set<number>): { condT: Expr; T: number; condE: Expr; E: number } {
+  resolveIf(
+    b: number,
+    nodes: Set<number>,
+    prelude: Stmt[],
+  ): { condT: Expr; T: number; condE: Expr; E: number } {
     type Resolved = { condT: Expr; T: number; condE: Expr; E: number; absorbed: Set<number> };
     const resolve = (block: number, depth: number): Resolved => {
       this.ctx.budget.check(1);
@@ -94,12 +109,12 @@ export const ifPart: ThisType<Structurer> &
       };
       if (depth >= 24) return result;
       const candidate = (child: number): boolean => {
-        const pred = this.cfg.blocks[child]?.preds[0];
+        const preds = this.cfg.blocks[child]?.preds;
         return (
-          pred !== undefined &&
-          (pred === block || result.absorbed.has(pred)) &&
+          preds?.length > 0 &&
+          preds.every((p) => p === block || result.absorbed.has(p)) &&
           !result.absorbed.has(child) &&
-          this.canAbsorb(child, pred, nodes)
+          this.canAbsorb(child, nodes)
         );
       };
       for (let i = 0; i < 64; i++) {
@@ -107,12 +122,42 @@ export const ifPart: ThisType<Structurer> &
         for (const side of ['E', 'T'] as const) {
           const child = result[side];
           if (!candidate(child)) continue;
+          const work = this.sim.stmts[child];
+          const join = this.cfg.ipdom[block];
+          if (
+            work.length &&
+            (depth > 0 ||
+              join < 0 ||
+              join >= this.cfg.blocks.length ||
+              join === result.T ||
+              join === result.E)
+          )
+            continue;
           const nested = resolve(child, depth + 1);
           const other = side === 'E' ? result.T : result.E;
           if (nested.T !== other && nested.E !== other) continue;
           const joinsOnTrue = nested.T === other;
           const cond = joinsOnTrue ? nested.condT : nested.condE;
-          if (side === 'E') {
+          if (work.length) {
+            const slot = this.sim.nextTempSlot++;
+            const flag: Expr = {
+              kind: 'local',
+              slot,
+              name: `branch${slot}`,
+              jtype: { kind: 'prim', name: 'boolean' },
+            };
+            const assign = (expr: Expr): Stmt => ({
+              kind: 'expr',
+              expr: { kind: 'assign-expr', target: flag, expr },
+            });
+            prelude.push(assign(side === 'E' ? result.condT : result.condE), {
+              kind: 'if',
+              cond: negate(flag),
+              thenS: [...work, assign(cond)],
+            });
+            result.condT = side === 'E' ? flag : negate(flag);
+            result.condE = side === 'E' ? negate(flag) : flag;
+          } else if (side === 'E') {
             result.condT = or(result.condT, cond);
             result.condE = and(result.condE, negate(cond));
           } else {
@@ -134,39 +179,85 @@ export const ifPart: ThisType<Structurer> &
     return result;
   },
 
-  canAbsorb(blk: number, from: number, nodes: Set<number>): boolean {
+  canAbsorb(blk: number, nodes: Set<number>): boolean {
     if (blk < 0 || !nodes.has(blk) || this.claimed[blk] || this.absorbed.has(blk)) return false;
     const bb = this.cfg.blocks[blk];
-    if (bb.preds.length !== 1 || bb.preds[0] !== from) return false;
     if (this.t(blk).t !== 'if') return false;
-    if (this.sim.stmts[blk].length !== 0) return false;
     if (this.loops.has(blk)) return false;
     if (this.rangeByStart.has(bb.startPc)) return false;
     return true;
   },
 
   emitIf(b: number, nodes: Set<number>, follow: Set<number>, wctx: WalkCtx, stmts: Stmt[]): number {
-    const res = this.resolveIf(b, nodes);
+    const res = this.resolveIf(b, nodes, stmts);
     const { condT, T, condE, E } = res;
     let followNode = this.pickFollow(b, nodes, follow, [T, E]);
+    if (followNode >= 0 && (followNode === T || followNode === E) && wctx.breakables.length) {
+      const next = this.t(followNode);
+      if (
+        next.t === 'goto' &&
+        this.sim.stmts[followNode].some((s) => s.kind === 'expr' && s.expr.kind === 'monitor') &&
+        this.breakFor(next.target, wctx) >= 0 &&
+        this.cfg.blocks[followNode].preds.length === 1
+      )
+        followNode = -1;
+    }
     if (
       followNode === -1 &&
       T >= 0 &&
       E >= 0 &&
       T !== E &&
-      wctx.breakables.length === 0 &&
-      this.allNodes().has(T) &&
-      !this.claimed[T] &&
-      !this.absorbed.has(T) &&
-      this.reaches(E, T, this.allNodes())
+      (wctx.breakables.length === 0 ||
+        (this.cfg.idom[T] === b && this.cfg.blocks[T].preds.length > 1)) &&
+      !follow.has(T)
     ) {
-      followNode = T;
+      if (nodes.has(T) && !this.claimed[T] && !this.absorbed.has(T) && this.reaches(E, T, nodes))
+        followNode = T;
+      else if (
+        nodes.has(E) &&
+        !follow.has(E) &&
+        this.t(E).t === 'return' &&
+        !this.claimed[E] &&
+        !this.absorbed.has(E) &&
+        this.reaches(T, E, nodes)
+      )
+        followNode = E;
+    }
+    const enclosing = wctx.breakables.at(-1);
+    if (
+      followNode === -1 &&
+      (!enclosing || (enclosing.kind === 'loop' && enclosing.exits.has(this.cfg.ipdom[b]))) &&
+      T !== E &&
+      nodes.has(T) &&
+      nodes.has(E) &&
+      !follow.has(T) &&
+      !follow.has(E)
+    ) {
+      const joins = [...nodes].filter(
+        (x) =>
+          x !== b &&
+          x !== T &&
+          x !== E &&
+          this.cfg.idom[x] === b &&
+          (!enclosing ||
+            (x > T && x > E && !enclosing.continueTargets?.has(x) && !enclosing.exits.has(x))) &&
+          this.cfg.blocks[x].preds.length > 1 &&
+          !follow.has(x) &&
+          !this.claimed[x] &&
+          !this.absorbed.has(x),
+      );
+      if (joins.length === 1) {
+        const preds = this.cfg.blocks[joins[0]].preds;
+        if ([T, E].every((arm) => preds.some((p) => dominatesP(this.cfg, arm, p))))
+          followNode = joins[0];
+      }
     }
     if ((followNode === -1 || !nodes.has(followNode)) && wctx.breakables.length > 0) {
       for (let i = wctx.breakables.length - 1; i >= 0; i--) {
         const br = wctx.breakables[i];
         if (br.kind !== 'loop' || !br.updateBlocks) continue;
         for (const ct of br.updateBlocks) {
+          if (follow.has(ct)) continue;
           if (ct !== b && !this.claimed[ct] && this.reaches(b, ct, nodes)) {
             followNode = ct;
             nodes.add(ct);
@@ -232,7 +323,12 @@ export const ifPart: ThisType<Structurer> &
       !this.absorbed.has(x) &&
       x !== followNode &&
       !isContinueTarget(x) &&
-      (!stop.has(x) || (!isPendingRangeStart(x) && (terminalish(x) || isWorkThenBreak(x))));
+      (!stop.has(x) ||
+        (!isPendingRangeStart(x) &&
+          (!follow.has(x) ||
+            this.cfg.blocks[x].succs.some(isContinueTarget) ||
+            (this.cfg.blocks[x].preds.length === 1 && terminalish(x))) &&
+          (terminalish(x) || isWorkThenBreak(x))));
 
     let thenS: Stmt[] | undefined;
     let elseS: Stmt[] | undefined;

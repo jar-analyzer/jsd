@@ -1,9 +1,60 @@
-import { Expr, Stmt } from '../../ast/ast.js';
+import { Expr, Stmt, walkExpr, walkStmt, walkStmtExprs } from '../../ast/ast.js';
 import type { JType } from '../../classfile/types.js';
 
 export interface HoistResult {
   decls: Stmt[];
   declared: Map<number, string>;
+}
+
+export function separateNamedLocals(
+  stmts: Stmt[],
+  names: Map<number, Set<string>>,
+  declared: Set<number>,
+): Map<number, { slot: number; name: string }> {
+  const aliases = new Map<number, { slot: number; name: string }>();
+  if (![...names.values()].some((set) => set.size > 1)) return aliases;
+  const references = new Set<{ slot: number; name: string }>();
+  let next = 0;
+  const collect = (local: { slot: number; name: string }) => {
+    next = Math.max(next, local.slot + 1);
+    const set = names.get(local.slot);
+    if (!declared.has(local.slot) && set && set.size > 1 && set.has(local.name))
+      references.add(local);
+  };
+  const visit = (e: Expr): void => {
+    if (e.kind === 'local') collect(e);
+    if (e.kind !== 'assign-expr') return;
+    const t = e.target;
+    if (t.kind === 'local') collect(t);
+    if (t.kind === 'field' && t.target) walkExpr(t.target, visit);
+    if (t.kind === 'array') {
+      walkExpr(t.array, visit);
+      walkExpr(t.index, visit);
+    }
+  };
+  for (const s of stmts) {
+    walkStmtExprs(s, visit);
+    walkStmt(s, (st) => {
+      if (st.kind === 'try')
+        for (const r of st.resources ?? []) {
+          collect(r);
+          if (r.init) walkExpr(r.init, visit);
+        }
+    });
+  }
+  for (const slot of names.keys()) next = Math.max(next, slot + 1);
+  const slots = new Map<string, number>();
+  for (const local of references) {
+    const key = `${local.slot}:${local.name}`;
+    let logical = slots.get(key);
+    if (logical === undefined) {
+      logical = next++;
+      slots.set(key, logical);
+      aliases.set(logical, { slot: local.slot, name: local.name });
+    }
+    local.slot = logical;
+  }
+  return aliases;
 }
 
 export function hoistWideScopeLocals(
@@ -90,6 +141,8 @@ export function hoistWideScopeLocals(
         for (const c of st.cases) child(c.body);
         break;
       case 'try':
+        for (const resource of st.resources ?? [])
+          if (resource.init) visitExpr(resource.init, listId);
         child(st.body);
         for (const c of st.catches) {
           const bound = c.varSlot !== undefined && !boundSlots.has(c.varSlot);
@@ -118,6 +171,7 @@ export function hoistWideScopeLocals(
           if (!firstAssign.has(st.slot)) firstAssign.set(st.slot, listId);
           addRef(st.slot, st.name, listId);
         }
+        if (st.init) visitExpr(st.init, listId);
         break;
       case 'label':
         visitStmt(st.inner, listId);
@@ -175,6 +229,11 @@ export function hoistWideScopeLocals(
         visitExpr(e.elseE, listId);
         break;
       case 'assign-expr':
+        if (e.target.kind === 'array') {
+          visitExpr(e.target.array, listId);
+          visitExpr(e.target.index, listId);
+        } else if (e.target.kind === 'field' && e.target.target) visitExpr(e.target.target, listId);
+        else if (e.target.kind === 'local' && e.op) addRef(e.target.slot, e.target.name, listId);
         visitExpr(e.expr, listId);
         break;
       case 'concat':

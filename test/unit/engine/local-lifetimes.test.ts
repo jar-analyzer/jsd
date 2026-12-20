@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parseClass } from '../../../src/classfile/parser.js';
 import { decodeBytecode } from '../../../src/bytecode/decode.js';
 import { buildCFG } from '../../../src/bytecode/cfg.js';
+import { Ctx } from '../../../src/decompile/context.js';
 import { splitLocalSlots } from '../../../src/decompile/locals.js';
 import { classBytes } from '../../support/class-builder.js';
 
@@ -48,4 +49,26 @@ test('hidden compiler temporaries are separated from reused debug-variable slots
   assert.equal(instructions[5].local, instructions[6].local);
   assert.notEqual(instructions[5].local, 0);
   assert.deepEqual(method, before);
+});
+
+test('a live slot takes precedence over a nearer declaration with a shorter lifetime', () => {
+  const cls = parseClass(classBytes('Slots', [{ name: 'value', code: [3, 172] }]));
+  const ctx = new Ctx(cls, new Map());
+  const method = cls.methods.find((m) => m.name === 'value')!;
+  const local = { index: 3, name: 'flag', start: 2, length: 50, descriptor: 'Z' };
+  const next = { index: 3, name: 'items', start: 53, length: 27, descriptor: 'Ljava/util/List;' };
+  method.code!.localVars = [next, local];
+  method.code!.localVarTypes = [{ ...next, descriptor: 'Ljava/util/List<Ljava/lang/String;>;' }];
+  for (const pc of [1, 2, 50, 51]) {
+    assert.deepEqual(ctx.slotTypeGeneric(method, 3, pc), { kind: 'prim', name: 'boolean' });
+    assert.equal(ctx.slotName(method, 3, pc, false), 'flag');
+  }
+  for (const pc of [52, 53]) {
+    assert.equal(ctx.slotName(method, 3, pc, false), 'items');
+    assert.deepEqual(ctx.slotTypeGeneric(method, 3, pc), {
+      kind: 'class',
+      name: 'java/util/List',
+      args: [{ kind: 'class', name: 'java/lang/String', args: undefined }],
+    });
+  }
 });

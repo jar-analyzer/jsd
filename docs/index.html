@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <title data-i18n="title">jsd — Java class decompiler</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -15,6 +15,7 @@
         <path id="icon-terminal" d="m5 7 5 5-5 5m8 0h6" />
         <path id="icon-copy" d="M9 9h12v12H9zM15 9V3H3v12h6" />
         <path id="icon-upload" d="M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6" />
+        <path id="icon-download" d="M12 3v13m-5-5 5 5 5-5M4 15v6h16v-6" />
         <path id="icon-arrow" d="M7 17 17 7M7 7h10v10" />
         <path
           id="icon-github"
@@ -38,6 +39,15 @@
       </button>
       <span class="spacer"></span>
       <button class="primary" id="btnOpen" data-i18n="btnOpen">Open files</button>
+      <label class="theme-picker" data-i18n-title="theme">
+        <span aria-hidden="true"></span>
+        <select id="theme" data-i18n-aria="theme">
+          <option value="dark" data-i18n="themeDark">Dark</option>
+          <option value="light" data-i18n="themeLight">Light</option>
+          <option value="ocean" data-i18n="themeOcean">Ocean</option>
+          <option value="plum" data-i18n="themePlum">Plum</option>
+        </select>
+      </label>
       <div id="langSwitch" aria-label="Language">
         <button data-lang="en" lang="en">EN</button>
         <button data-lang="zh" lang="zh-CN">中文</button>
@@ -57,7 +67,14 @@
             <path d="M8 3h11v15H8zM5 6H3v15h12v-2" />
           </svg>
         </button>
-        <button id="btnSearch" data-i18n-title="searchPh" data-i18n-aria="searchPh">
+        <button
+          id="btnSearch"
+          disabled
+          data-i18n-title="globalShortcut"
+          data-i18n-aria="globalSearch"
+          aria-controls="globalPanel"
+          aria-expanded="false"
+        >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="10" cy="10" r="6.5" />
             <path d="m15 15 6 6" />
@@ -68,43 +85,149 @@
           ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-github" /></svg
         ></a>
       </nav>
-      <aside id="sidebar" aria-label="Files">
+      <aside id="sidebar" data-i18n-aria="workspace">
         <div class="section-heading">
-          <span data-i18n="filesTitle">EXPLORER</span
-          ><button id="btnClear" disabled data-i18n="clear">Clear</button>
-        </div>
-        <button id="drop" type="button">
-          <strong data-i18n="dropTitle">Drop Java files here</strong>
-          <span>.class · .jar · .war · .zip</span>
-          <small data-i18n="dropClick">or click to choose files</small>
-        </button>
-        <div id="toolbar" hidden>
-          <input
-            id="search"
-            type="search"
-            data-i18n-ph="searchPh"
-            data-i18n-aria="searchPh"
-            placeholder="Filter class or package…"
-            autocomplete="off"
-          />
           <button
-            class="mini"
-            id="btnExpand"
-            data-i18n-title="expandAll"
-            data-i18n-aria="expandAll"
+            id="sidebarFiles"
+            aria-pressed="true"
+            aria-controls="filesPanel"
+            data-i18n="filesTitle"
           >
-            ⊕
+            EXPLORER
           </button>
           <button
-            class="mini"
-            id="btnCollapse"
-            data-i18n-title="collapseTop"
-            data-i18n-aria="collapseTop"
+            id="sidebarSearch"
+            disabled
+            aria-pressed="false"
+            aria-controls="globalPanel"
+            data-i18n="globalSearch"
+            data-i18n-title="globalShortcut"
           >
-            ⊖
+            Search
           </button>
+          <button id="btnClear" disabled data-i18n="clear">Clear</button>
         </div>
-        <div id="tree"></div>
+        <div id="filesPanel">
+          <button id="drop" type="button">
+            <strong data-i18n="dropTitle">Drop Java files here</strong>
+            <span>.class · .jar · .war · .zip</span>
+            <small data-i18n="dropClick">or click to choose files</small>
+          </button>
+          <div id="toolbar" hidden>
+            <input
+              id="search"
+              type="search"
+              data-i18n-ph="searchPh"
+              data-i18n-aria="searchPh"
+              placeholder="Filter class or package…"
+              autocomplete="off"
+            />
+            <button
+              class="mini"
+              id="btnExpand"
+              data-i18n-title="expandAll"
+              data-i18n-aria="expandAll"
+            >
+              ⊕
+            </button>
+            <button
+              class="mini"
+              id="btnCollapse"
+              data-i18n-title="collapseTop"
+              data-i18n-aria="collapseTop"
+            >
+              ⊖
+            </button>
+          </div>
+          <div id="tree"></div>
+        </div>
+        <div id="globalPanel" hidden role="search" data-i18n-aria="globalSearch">
+          <form id="globalForm">
+            <div class="find-input-wrap">
+              <input
+                id="globalInput"
+                type="search"
+                maxlength="256"
+                data-i18n-ph="globalHint"
+                data-i18n-aria="globalSearch"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button
+                id="globalCase"
+                type="button"
+                aria-pressed="false"
+                data-i18n-title="matchCase"
+                data-i18n-aria="matchCase"
+              >
+                Aa
+              </button>
+              <button
+                id="globalWord"
+                type="button"
+                aria-pressed="false"
+                data-i18n-title="wholeWord"
+                data-i18n-aria="wholeWord"
+              >
+                ab
+              </button>
+            </div>
+            <input
+              id="globalScope"
+              type="search"
+              data-i18n-ph="packageHint"
+              data-i18n-aria="packageHint"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="256"
+            />
+            <div class="global-options">
+              <label
+                ><input id="globalExclude" type="checkbox" /><span
+                  data-i18n="excludeLibraries"
+                ></span
+              ></label>
+              <label
+                ><span data-i18n="resultLimit"></span
+                ><input
+                  id="globalLimit"
+                  type="number"
+                  required
+                  min="1"
+                  step="1"
+                  data-i18n-title="limitRange"
+              /></label>
+            </div>
+            <div class="global-tools">
+              <span id="globalStatus" role="status"></span>
+              <button id="globalRun" type="submit" data-i18n="runSearch" disabled>Search</button>
+              <button id="globalStop" type="button" hidden data-i18n="cancel">Cancel</button>
+            </div>
+            <progress id="globalProgress" hidden data-i18n-aria="globalSearch"></progress>
+          </form>
+          <div id="globalResults"></div>
+          <div id="globalPager" hidden>
+            <button
+              type="button"
+              id="globalPrev"
+              data-i18n-title="previousPage"
+              data-i18n-aria="previousPage"
+            >
+              ‹
+            </button>
+            <input id="globalPage" type="number" min="1" step="1" data-i18n-aria="pageNumber" />
+            <span id="globalPages"></span>
+            <button
+              type="button"
+              id="globalNext"
+              data-i18n-title="nextPage"
+              data-i18n-aria="nextPage"
+            >
+              ›
+            </button>
+          </div>
+          <p id="archiveHint" hidden data-i18n="archiveHint"></p>
+        </div>
         <p class="sidebar-note" data-i18n="localNote">Your files stay in this browser.</p>
       </aside>
       <div
@@ -121,13 +244,46 @@
       <section id="viewer" aria-busy="false">
         <div id="editorTabs" role="tablist" data-i18n-aria="openEditors" hidden></div>
         <div id="viewerBar">
+          <div id="viewSwitch" hidden>
+            <button id="btnSource" aria-pressed="true" aria-controls="codeWrap" data-i18n="source">
+              Source
+            </button>
+            <button
+              id="btnBytecode"
+              aria-pressed="false"
+              aria-controls="bytecode"
+              data-i18n-title="inspectTitle"
+              data-i18n="bytecode"
+            >
+              Bytecode
+            </button>
+          </div>
           <span id="barText" data-i18n="pickClass">Select a class file</span>
           <span class="spacer"></span>
+          <div class="bytecode-toolbar">
+            <select id="bytecodeFile" data-i18n-aria="classFile"></select>
+            <span id="bytecodeVersion"></span>
+          </div>
           <button id="btnFind" disabled data-i18n="findSource" data-i18n-title="findShortcut">
             Find
           </button>
-          <button id="btnCopy" disabled data-i18n="btnCopy">Copy source</button>
-          <button id="btnDownload" disabled data-i18n="btnDownload">Download .java</button>
+          <button id="btnCopy" disabled data-i18n-aria="btnCopy" data-i18n-title="btnCopy">
+            <span data-i18n="btnCopy">Copy source</span>
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-copy" />
+            </svg>
+          </button>
+          <button
+            id="btnDownload"
+            disabled
+            data-i18n-aria="btnDownload"
+            data-i18n-title="btnDownload"
+          >
+            <span data-i18n="btnDownload">Download .java</span>
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-download" />
+            </svg>
+          </button>
         </div>
         <div id="breadcrumbs" data-i18n="pickClass"></div>
         <div id="findBar" hidden role="search" data-i18n-aria="findSource">
@@ -203,13 +359,13 @@
             <div class="library-metrics">
               <div>
                 <span data-i18n="bundleLabel">Minified JS</span>
-                <strong>~293 <small>KB</small></strong>
-                <small>0.293 MB</small>
+                <strong>~304 <small>KB</small></strong>
+                <small>0.304 MB</small>
               </div>
               <div>
                 <span data-i18n="gzipLabel">With gzip</span>
-                <strong>~89 <small>KB</small></strong>
-                <small>0.089 MB</small>
+                <strong>~93 <small>KB</small></strong>
+                <small>0.093 MB</small>
               </div>
               <div>
                 <span data-i18n="dependenciesLabel">Runtime dependencies</span>
@@ -384,6 +540,10 @@ console.log(result.source);</code></pre>
           No Java source was produced. Review the diagnostics above.
         </div>
         <div id="codeWrap" hidden tabindex="0" aria-label="Java source"><div id="code"></div></div>
+        <section id="bytecode" hidden data-i18n-aria="inspectTitle">
+          <div id="bytecodeSections" hidden></div>
+          <div id="bytecodeContent" tabindex="0"></div>
+        </section>
         <div id="sourceStats" aria-live="polite"></div>
         <div id="loading" role="status" aria-live="polite">
           <div class="spinner"></div>
@@ -396,7 +556,7 @@ console.log(result.source);</code></pre>
       <span class="remote-mark" aria-hidden="true">&gt;&lt;</span><span id="statFiles"></span
       ><span id="statCache"></span><span class="spacer"></span
       ><span class="local-status" data-i18n="localNote">Your files stay in this browser.</span
-      ><span class="status-bundle" data-i18n-title="bundleHint">JS ~293 KB · gzip ~89 KB</span
+      ><span class="status-bundle" data-i18n-title="bundleHint">JS ~304 KB · gzip ~93 KB</span
       ><a
         class="status-github"
         href="https://github.com/jar-analyzer/jsd"

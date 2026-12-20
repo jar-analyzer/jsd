@@ -12,8 +12,7 @@
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 14px 0 20px;
+  padding: 0 8px;
   font-size: 11px;
   letter-spacing: 0.6px;
 }
@@ -21,6 +20,15 @@
   font-size: 11px;
   color: var(--muted);
   letter-spacing: 0;
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+.section-heading button[aria-pressed='true'] {
+  color: var(--bright);
+  border-bottom-color: var(--link);
+}
+#btnClear {
+  margin-left: auto;
 }
 #drop {
   margin: 2px 12px 12px;
@@ -28,7 +36,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  border: 1px dashed #454545;
+  border: 1px dashed var(--outline);
   color: var(--muted);
   font-size: 11px;
 }
@@ -42,8 +50,8 @@
 }
 #drop:hover,
 #drop.over {
-  background: #007acc15;
-  border-color: #007fd4;
+  background: var(--tint);
+  border-color: var(--focus);
 }
 #sidebar.has-files #drop {
   padding: 4px 8px;
@@ -65,22 +73,22 @@
   flex: 1;
   padding: 4px 6px;
   font-size: 12px;
-  border: 1px solid #3c3c3c;
+  border: 1px solid var(--input);
   border-radius: 0;
-  background: #3c3c3c;
+  background: var(--input);
   color: var(--fg);
 }
 #search:focus {
-  outline: 1px solid #007fd4;
+  outline: 1px solid var(--focus);
   outline-offset: -1px;
 }
 #search::placeholder {
-  color: #a6a6a6;
+  color: var(--muted);
 }
 #toolbar .mini {
   font-size: 16px;
   padding: 0 4px;
-  color: #aaa;
+  color: var(--muted);
 }
 #tree {
   flex: 1;
@@ -117,9 +125,6 @@
   overflow: hidden;
   user-select: none;
 }
-.node .children {
-  padding-left: 14px;
-}
 .node .row {
   width: 100%;
   min-width: 0;
@@ -137,11 +142,11 @@
   line-height: 24px;
 }
 .node .row:hover {
-  background: #2a2d2e;
+  background: var(--hover);
 }
 .node .row.sel {
-  background: #37373d;
-  color: #fff;
+  background: var(--hover);
+  color: var(--bright);
 }
 #tree:focus-within .row.sel {
   background: var(--sel);
@@ -153,7 +158,7 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  color: #ccc;
+  color: var(--fg);
 }
 .node .caret svg {
   width: 12px;
@@ -188,10 +193,10 @@
   stroke-linecap: round;
 }
 .folder-icon {
-  color: #c5c5c5;
+  color: var(--fg);
 }
 .class-icon {
-  color: #e7b36b;
+  color: var(--warning);
 }
 .node .label {
   flex: 1 1 0;
@@ -201,33 +206,27 @@
   min-width: 0;
 }
 .node .label .hl {
-  color: #2aaaff;
+  color: var(--link);
   font-weight: 600;
 }
 .node .path-sep {
-  color: #888;
+  color: var(--muted);
   margin: 0 2px;
 }
 .node .count {
   margin-left: auto;
   padding-left: 5px;
   flex: none;
-  color: #858585;
+  color: var(--muted);
   font-size: 10px;
-}
-.node.dir > .children {
-  display: none;
-}
-.node.open > .children {
-  display: block;
 }
 .sidebar-note {
   padding: 8px 12px;
   border-top: 1px solid var(--border);
-  color: #858585;
+  color: var(--muted);
   font-size: 10px;
 }
 
 .archive-icon {
-  color: #dcb67a;
+  color: var(--warning);
 }

@@ -10,11 +10,69 @@ thanks:
 
 changelog:
 
-- todo
+- Search decompiled sources across loaded classes and jump to matching lines in the demo.
+- Inspect class files, constant pool references and JVM instructions in the demo.
+- Choose a persistent dark, light, ocean or plum theme in the demo.
+- Read a detached, JVM-indexed copy of the constant pool with `cp.snapshot()`.
+- Distinguish Package constants from Module constants when parsing class files.
+- Filter source searches by package or path and optionally skip nested archives.
+- Set a persistent match limit up to 100,000 and jump to any results page.
+- Render only the visible part of large file trees and nearby rows.
+- Identify archives containing only a manifest or Maven metadata in the demo.
+- Jump between a source declaration and the bytecode of its exact overload.
+- Return formatted source offsets for method declarations with methodLocations enabled.
+- Resolve live local types before later variables that reuse the same slot.
+- Recover shared code after loops with early returns in TreeMap updates.
+- Preserve do-while condition updates on continue paths.
+- Keep separate loop initializers in Calendar and Collections branches.
+- Keep outer control flow after a try-with-resources block in Currency.
+- Recover the exception back edge and nested synchronized blocks in TimerThread.
+- Restore type variables for assignments from erased generic calls.
+- Preserve shared return paths after nested conditionals and loops.
+- Evaluate short-circuit assignments and loop updates on the correct paths.
+- Keep labelled exits intact across nested loops in sorting code.
+- Preserve fall-through cases with multiple switch labels.
+- Keep assertion guards and their side effects when assertions are disabled.
+- Resolve local declarations across branches, switch cases and reused slots.
+- Use stack map types for reference values merged from different branches.
+- Keep captured lambda variables separate from implementation locals.
+- Reconstruct enclosing instances and generic arguments of nested classes.
+- Preserve inherited clone calls and member visibility.
+- Recover wildcard calls, generic arrays and generic exception types.
+- Preserve resource setup and catch boundaries around nested resources.
 
 更新内容:
 
-- todo
+- 在演示页中跨类搜索已加载的反编译源码，点击结果跳转到匹配行。
+- 在演示页中查看类文件结构、常量池引用和 JVM 指令。
+- 演示页支持深色、浅色、深海和紫夜主题，并记住选择。
+- 通过 `cp.snapshot()` 读取保留 JVM 索引的独立常量池副本。
+- 解析类文件时正确区分 Package 和 Module 常量。
+- 全局搜索可按包名或路径筛选，也可排除嵌套归档。
+- 全局搜索可将匹配上限调至 100,000，支持记住上限和按页码跳转。
+- 大文件树仅渲染可视区域及其附近的行。
+- 演示页会标明仅含清单或 Maven 元数据的归档。
+- 源码声明与对应重载方法的字节码支持双向跳转。
+- 启用 methodLocations 后返回方法声明在格式化源码中的偏移量。
+- 同一槽位复用时优先采用当前仍在作用域内的变量类型。
+- 恢复 TreeMap 更新方法中带提前返回的循环之后的共有逻辑。
+- 保留 do-while 循环中 continue 路径上的条件更新。
+- 保留 Calendar 和 Collections 各分支独立的循环初始化。
+- 恢复 Currency 中资源自动关闭语句之后的外层控制流。
+- 恢复 TimerThread 的异常回跳和嵌套同步块。
+- 还原泛型调用经过类型擦除后的赋值目标类型。
+- 在嵌套条件和循环之后保留共享返回路径。
+- 在正确的分支上执行短路条件中的赋值和循环更新。
+- 保留排序代码中跨越嵌套循环的带标签跳转。
+- 保留多标签 switch 中继续执行后续分支的语义。
+- 禁用断言时保留外层判断及其副作用。
+- 修复条件分支、switch 分支和槽位复用时局部变量的声明位置。
+- 分支汇合时使用栈映射帧中的引用类型。
+- 区分 lambda 捕获的变量与实现方法的局部变量。
+- 还原嵌套类的外部实例及泛型参数。
+- 保留继承的 clone 调用和成员可见性。
+- 还原通配符调用、泛型数组及泛型异常类型。
+- 保留嵌套资源的初始化和异常处理边界。
 
 ## 1.3.1
 

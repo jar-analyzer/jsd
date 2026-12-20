@@ -5,25 +5,25 @@
   height: 37px;
   overflow-x: auto;
   overflow-y: hidden;
-  background: #252526;
-  border-bottom: 1px solid #303031;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
   scrollbar-width: thin;
-  scrollbar-color: #555 transparent;
+  scrollbar-color: var(--outline) transparent;
 }
 .editor-tab {
   display: flex;
   align-items: center;
   flex: none;
   max-width: 240px;
-  border-right: 1px solid #1e1e1e;
+  border-right: 1px solid var(--bg);
   border-top: 1px solid transparent;
-  color: #969696;
-  background: #2d2d2d;
+  color: var(--muted);
+  background: var(--chrome);
 }
 .editor-tab.active {
-  border-top-color: #75beff;
-  background: #1e1e1e;
-  color: #fff;
+  border-top-color: var(--link);
+  background: var(--bg);
+  color: var(--bright);
 }
 .editor-tab [role='tab'] {
   display: flex;
@@ -43,7 +43,7 @@
 }
 .tab-class-icon {
   flex: none;
-  color: #e7b36b;
+  color: var(--warning);
   font:
     12px/1 ui-monospace,
     Menlo,
@@ -65,9 +65,9 @@
   z-index: 20;
   min-width: 190px;
   padding: 5px;
-  border: 1px solid #454545;
+  border: 1px solid var(--outline);
   border-radius: 5px;
-  background: #252526;
+  background: var(--panel);
   box-shadow: 0 5px 18px #0008;
 }
 #tabContextMenu button {
@@ -79,10 +79,10 @@
 }
 #tabContextMenu button:hover:not(:disabled),
 #tabContextMenu button:focus-visible {
-  background: #094771;
+  background: var(--sel);
   outline: none;
 }
 #tabContextMenu button:last-child {
-  border-top: 1px solid #454545;
+  border-top: 1px solid var(--outline);
   margin-top: 4px;
 }

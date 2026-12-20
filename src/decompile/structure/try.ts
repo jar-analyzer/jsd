@@ -28,7 +28,7 @@ export const tryPart: ThisType<Structurer> &
         for (const x of this.dfsCollect(
           hblk,
           this.allNodes(),
-          new Set<number>(),
+          new Set(this.loops.get(entryBlock)?.handlerBackEdge ? [entryBlock] : []),
           new Set<number>(),
         )) {
           handlerRegionBlocks.add(x);
@@ -178,7 +178,9 @@ export const tryPart: ThisType<Structurer> &
       }
       const followNode = this.pickFollow(entryBlock, nodes, follow, [...bodyBlocks]);
       return followNode === -1 && tryExits.size > 0
-        ? [...tryExits].sort((a, b) => this.cfg.blocks[a].startPc - this.cfg.blocks[b].startPc)[0]
+        ? ([...tryExits]
+            .filter((x) => !this.claimed[x])
+            .sort((a, b) => this.cfg.blocks[a].startPc - this.cfg.blocks[b].startPc)[0] ?? -1)
         : followNode;
     }
 
@@ -198,7 +200,7 @@ export const tryPart: ThisType<Structurer> &
       const hb = this.blockOfPc(h.handlerPc);
       if (hb < 0) continue;
       if (seenHandlerPc.has(h.handlerPc) || this.claimed[hb]) {
-        const lastC = catches[catches.length - 1];
+        const lastC = catches.find((c) => c.handlerPc === h.handlerPc);
         if (
           lastC &&
           lastC.extraTypes &&
@@ -350,14 +352,18 @@ export const tryPart: ThisType<Structurer> &
 
   mergeSequentialRanges(group: RangeGroup): void {
     const mine = new Set(group.handlers.map((h) => h.handlerPc));
+    const handlerBackEdge = this.loops.get(this.blockOfPc(group.start))?.handlerBackEdge;
     const candidates = [...this.rangeGroups].sort((a, b) => a.start - b.start);
     for (const g2 of candidates) {
       if (g2 === group || g2.done) continue;
       if (g2.start < group.end) continue;
-      if (g2.handlers.length === 0 || !g2.handlers.every((h2) => mine.has(h2.handlerPc))) continue;
+      const sameHandlers = g2.handlers.filter((h2) => mine.has(h2.handlerPc));
+      if (!sameHandlers.length) continue;
+      if (sameHandlers.length !== g2.handlers.length && !handlerBackEdge) continue;
       group.end = Math.max(group.end, g2.end);
-      g2.done = true;
-      for (const h2 of g2.handlers) {
+      if (sameHandlers.length === g2.handlers.length) g2.done = true;
+      else g2.handlers = g2.handlers.filter((h2) => !mine.has(h2.handlerPc));
+      for (const h2 of sameHandlers) {
         g2.consumedHandlers.add(h2.handlerPc);
         if (!group.handlers.includes(h2)) group.handlers.push(h2);
       }

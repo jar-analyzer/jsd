@@ -1,0 +1,273 @@
+#viewSwitch {
+  display: flex;
+  flex: none;
+  margin: 0 6px 0 10px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+}
+#viewSwitch button {
+  border-radius: 3px;
+  color: var(--muted);
+  padding: 1px 8px;
+}
+#viewSwitch button[aria-pressed='true'] {
+  background: var(--sel);
+  color: var(--bright);
+}
+.show-bytecode
+  :is(
+    #codeWrap,
+    #noSource,
+    #sourceStats,
+    #btnFind,
+    #btnCopy,
+    #btnDownload,
+    #barText,
+    #diagnostics
+  ) {
+  display: none;
+}
+#bytecode {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+}
+.bytecode-toolbar {
+  display: none;
+}
+.show-bytecode .bytecode-toolbar {
+  display: flex;
+  flex: 1 1 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-right: 8px;
+}
+#bytecodeFile,
+#bytecode :is(select, input) {
+  max-width: 100%;
+  min-width: 0;
+  font:
+    12px/1.6 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--bright);
+  padding: 5px 8px;
+  background: var(--panel);
+  border: 1px solid var(--outline);
+  border-radius: 4px;
+}
+#bytecodeFile {
+  width: min(60%, 400px);
+  padding-block: 2px;
+  background: var(--bg);
+}
+#bytecodeVersion {
+  color: var(--muted);
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#bytecodeSections {
+  display: flex;
+  flex: none;
+  padding: 0 12px;
+  overflow: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--border);
+}
+#bytecodeSections button {
+  padding: 8px 10px;
+  white-space: nowrap;
+  color: var(--muted);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+#bytecodeSections button[aria-pressed='true'] {
+  color: var(--bright);
+  border-color: transparent transparent var(--link);
+}
+#bytecodeSections span {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--link);
+}
+#bytecodeContent {
+  flex: 1;
+  padding: 14px 16px 28px;
+  overflow: auto;
+  scrollbar-width: thin;
+  outline-offset: -1px;
+}
+#bytecodeContent > :is(select, input) {
+  width: min(500px, 100%);
+  margin-bottom: 12px;
+}
+#bytecodeContent details {
+  border-top: 1px solid var(--border);
+  padding: 8px 0;
+}
+#bytecodeContent summary {
+  cursor: pointer;
+  color: var(--link);
+  width: fit-content;
+}
+#bytecodeContent :is(p, pre) {
+  padding: 8px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bytecode-table {
+  overflow-x: auto;
+  margin-bottom: 16px;
+  scrollbar-width: thin;
+}
+.bytecode-table select {
+  margin-bottom: 8px;
+}
+.bytecode-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font:
+    12px/1.65 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--text);
+}
+.bytecode-table th,
+.bytecode-table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.bytecode-table th {
+  background: var(--panel);
+  font:
+    500 12px/1.6 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.bytecode-table td {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 5em;
+}
+.bytecode-table td:first-child {
+  width: 1%;
+  white-space: nowrap;
+  color: var(--muted);
+  min-width: 3em;
+  font-variant-numeric: tabular-nums;
+}
+.bytecode-table strong {
+  color: var(--keyword);
+  white-space: nowrap;
+  font-weight: 500;
+}
+.bytecode-table code {
+  font: inherit;
+  color: var(--muted);
+  white-space: pre;
+  display: block;
+  max-width: 48ch;
+  overflow-x: auto;
+}
+.bytecode-table .bytecode-type {
+  color: var(--type);
+  white-space: nowrap;
+}
+.bytecode-table button {
+  padding: 0 2px;
+  white-space: nowrap;
+  font: inherit;
+  color: var(--link);
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bytecode-table tr:hover {
+  background: var(--tint);
+}
+.bytecode-table tr[aria-current] {
+  background: var(--sel);
+  outline: 1px solid var(--link);
+  outline-offset: -1px;
+}
+.bytecode-error {
+  color: var(--danger);
+}
+#viewer {
+  container-type: inline-size;
+}
+#viewerBar .ui-icon {
+  display: none;
+}
+@container (max-width: 420px) {
+  #viewerBar .ui-icon {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  #btnCopy span,
+  #btnDownload span {
+    display: none;
+  }
+  #bytecodeSections {
+    flex-wrap: wrap;
+  }
+  #bytecodeSections button {
+    padding: 4px 7px;
+  }
+}
+@container (max-width: 560px) {
+  #viewSwitch:not([hidden]) + #barText {
+    display: none;
+  }
+  #viewerBar:has(#viewSwitch:not([hidden])) {
+    height: auto;
+    min-height: 36px;
+    flex-wrap: wrap;
+  }
+  .show-bytecode .bytecode-toolbar {
+    margin: 0 6px 6px;
+  }
+  #bytecodeSections {
+    padding-inline: 4px;
+  }
+  #bytecodeContent {
+    padding-inline: 8px;
+  }
+  #viewSwitch {
+    margin: 4px;
+  }
+}
+#code .method-link {
+  color: inherit;
+  font: inherit;
+  white-space: inherit;
+  padding: 0;
+  border: 0;
+  text-decoration: underline dotted var(--link);
+  text-underline-offset: 3px;
+  user-select: text;
+}
+#code .method-link:is(:hover, :focus) {
+  color: var(--bright);
+  background: var(--sel);
+  text-decoration-style: solid;
+}
+#bytecodeContent .jump-source {
+  color: var(--link);
+  margin-bottom: 12px;
+}

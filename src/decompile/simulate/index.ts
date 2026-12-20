@@ -6,8 +6,8 @@ import { Expr, Stmt } from '../../ast/ast.js';
 import { Instr } from '../../bytecode/decode.js';
 import type { Block, CFG } from '../../bytecode/cfg.js';
 import type { ClassFile, MethodInfo } from '../../classfile/model.js';
-import { JType, parseMethodDescriptor } from '../../classfile/types.js';
-import { Ctx } from '../context.js';
+import { JType, parseFieldDescriptor, parseMethodDescriptor } from '../../classfile/types.js';
+import { Ctx, typeKey } from '../context.js';
 import { ExprStack, exprIdent } from './stack.js';
 import { isTermOp, PRIM_BOOL } from './helpers.js';
 import { opsPart } from './ops.js';
@@ -310,7 +310,18 @@ export class Simulator {
         if (!binding) {
           const slot = this.nextTempSlot++;
           this.sim.nextTempSlot = this.nextTempSlot;
+          const frame = this.method.code?.stackMapFrames?.find((f) => f.offset === block.startPc)
+            ?.stack[position];
+          const types = values.map((value) => expressionType(value));
+          const shared = types[0] && types.every((t) => t && typeKey(t) === typeKey(types[0]!));
+          const merged: JType | undefined =
+            frame?.tag === 7 && !shared
+              ? frame.name.startsWith('[')
+                ? parseFieldDescriptor(frame.name)
+                : { kind: 'class', name: frame.name }
+              : undefined;
           const jtype =
+            merged ??
             (values[0] as { jtype?: JType }).jtype ??
             (values.every(
               (value) =>

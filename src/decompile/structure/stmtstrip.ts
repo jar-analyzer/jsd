@@ -319,6 +319,7 @@ export function stripMonitorExits(body: Stmt[], slot: number): Stmt[] {
           if (st.finallyS) st.finallyS = strip(st.finallyS);
           break;
         case 'sync':
+          st.body = strip(st.body);
           break;
         case 'label': {
           const inner = strip([st.inner]);

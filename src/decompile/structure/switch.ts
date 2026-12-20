@@ -34,11 +34,12 @@ function commonArmSuccessor(
   avoid: Set<number>,
 ): number {
   const counts = new Map<number, number>();
-  for (const arm of arms) {
+  const distinctArms = new Set(arms);
+  for (const arm of distinctArms) {
     const block = arm >= 0 ? state.cfg.blocks[arm] : undefined;
     if (!block) continue;
     for (const succ of block.succs) {
-      if (succ < 0 || avoid.has(succ) || follow.has(succ)) continue;
+      if (succ < 0 || distinctArms.has(succ) || avoid.has(succ) || follow.has(succ)) continue;
       if (!nodes.has(succ) || state.claimed[succ]) continue;
       counts.set(succ, (counts.get(succ) ?? 0) + 1);
     }

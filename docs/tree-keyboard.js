@@ -1,43 +1,34 @@
-export function enableTreeKeyboard(tree) {
+export function enableTreeKeyboard(tree, getRows, focusRow) {
   tree.addEventListener('keydown', (event) => {
     const row = event.target.closest('.row');
     if (!row) return;
-    const rows = [...tree.querySelectorAll('.row')].filter((item) => item.getClientRects().length);
-    const index = rows.indexOf(row);
-    let next;
+    const rows = getRows();
+    const index = Number(row.dataset.index);
+    const node = rows[index];
     switch (event.key) {
       case 'ArrowDown':
-        next = rows[Math.min(index + 1, rows.length - 1)];
+        focusRow(index + 1);
         break;
       case 'ArrowUp':
-        next = rows[Math.max(index - 1, 0)];
+        focusRow(index - 1);
         break;
       case 'Home':
-        next = rows[0];
+        focusRow(0);
         break;
       case 'End':
-        next = rows.at(-1);
+        focusRow(rows.length - 1);
         break;
       case 'ArrowRight':
-        if (!row.dataset.dir && /\.(jar|war|zip)$/i.test(row.dataset.path ?? '')) {
-          row.click();
-          break;
-        }
-        if (!row.dataset.dir) return;
-        if (row.getAttribute('aria-expanded') === 'false') row.click();
-        else next = row.parentElement.querySelector(':scope > .children .row');
+        if (node.open) focusRow(index + 1);
+        else if (row.hasAttribute('aria-expanded')) row.click();
         break;
       case 'ArrowLeft':
-        if (row.dataset.dir && row.getAttribute('aria-expanded') === 'true') row.click();
-        else next = row.parentElement.parentElement.closest('.node.dir')?.querySelector('.row');
+        if (node.open) row.click();
+        else if (node.parent) focusRow(node.parent.index);
         break;
       default:
         return;
     }
     event.preventDefault();
-    if (next) {
-      next.focus({ preventScroll: true });
-      next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
   });
 }

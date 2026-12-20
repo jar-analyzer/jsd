@@ -64,10 +64,21 @@ export function detectTwr(
   for (const b of nodes) {
     const pc = state.cfg.blocks[b].startPc;
     if (pc >= group.start && pc < innermost.start && !state.claimed[b]) {
+      if (state.t(b).t !== 'none') return null;
       initBlocks.push(b);
       initBlockStmts.push(...state.sim.stmts[b]);
     }
   }
+  if (
+    initBlockStmts.some(
+      (st) =>
+        st.kind !== 'expr' ||
+        st.expr.kind !== 'assign-expr' ||
+        st.expr.target.kind !== 'local' ||
+        !resSlots.includes(st.expr.target.slot),
+    )
+  )
+    return null;
   const inits: { jtype: JType; name: string; slot: number; init?: Expr }[] = [];
   for (const slot of resSlots) {
     let found: Stmt | undefined;

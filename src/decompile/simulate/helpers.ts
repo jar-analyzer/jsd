@@ -12,10 +12,6 @@ export function isTermOp(op: number): boolean {
   );
 }
 
-export function isSuperOwner(owner: string): boolean {
-  return false;
-}
-
 export function isLoadOp(op: number): boolean {
   return (op >= 0x15 && op <= 0x19) || (op >= 0x1a && op <= 0x2d);
 }

@@ -54,6 +54,7 @@ all: quality checks and every suite, including browser layout and fuzz (JDK 25+,
       script('bytecode/dynamic.mjs');
       script('bytecode/validation.mjs');
       script('bytecode/correctness.mjs');
+      if (javaMajor() === 25) script('bytecode/java-util.mjs');
     };
     if (suite === 'unit') unit(args);
     else if (suite === 'roundtrip') roundtrip(args);
