@@ -2,7 +2,14 @@ import type { Expr, BinOp } from '../../ast/ast.js';
 import { expressionType } from '../../ast/types.js';
 import type { JType } from '../../classfile/types.js';
 import { adaptPrimitiveValue, adaptLambdaTarget } from '../calls.js';
-import { declaredNameOf, lookupDeclared, declareSlot } from './scope.js';
+import { adaptGenericValue } from './generic-values.js';
+import {
+  declaredNameOf,
+  lookupDeclared,
+  declareSlot,
+  outerNameClash,
+  uniqueName,
+} from './scope.js';
 import { declarationType, compatibleTypes, declarationValue, type LocalContext } from './types.js';
 
 type Assignment = Extract<Expr, { kind: 'assign-expr' }>;
@@ -38,6 +45,7 @@ export function prepareLocalAssignment(
       !declared.startsWith(name));
   const previous = scope.declTypes?.get(slot);
   let type = declarationType(scope, slot, e.expr, jtype);
+  if (target.temporary && !redeclare && previous) type = previous;
   if (!jtype && e.expr.kind === 'array-load' && e.expr.array.kind === 'local') {
     const arrayType = scope.declTypes?.get(e.expr.array.slot);
     if (arrayType?.kind === 'array') type = arrayType.elem;
@@ -50,7 +58,7 @@ export function prepareLocalAssignment(
           type,
           expressionType(e.expr, (slot) => scope.declTypes?.get(slot)),
         )
-      : e.expr;
+      : adaptGenericValue(e.expr, type, scope.declTypes);
   const reuse =
     !redeclare &&
     type &&
@@ -69,10 +77,11 @@ export function prepareLocalAssignment(
     return { kind: 'declare', name: next, jtype: type, value: declarationValue(value, type) };
   }
   if (redeclare) {
-    declareSlot(scope, slot, name, type);
+    const local = outerNameClash(scope, slot, name) ? uniqueName(scope, name) : name;
+    declareSlot(scope, slot, local, type);
     return {
       kind: 'declare',
-      name,
+      name: local,
       jtype: type,
       value: type ? declarationValue(value, type) : value,
     };

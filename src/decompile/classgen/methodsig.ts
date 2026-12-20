@@ -25,6 +25,18 @@ export interface MethodSigInfo {
   slots: number[];
 }
 
+export function anonymousBaseType(cls: ClassFile): Extract<JType, { kind: 'class' }> {
+  const name = cls.interfaces[0] ?? cls.superName ?? 'java/lang/Object';
+  if (cls.signature) {
+    try {
+      const signature = parseClassSignature(cls.signature);
+      for (const type of [signature.superType, ...signature.interfaces])
+        if (type.kind === 'class' && type.name === name) return type;
+    } catch {}
+  }
+  return { kind: 'class', name };
+}
+
 function outerRefName(cls: ClassFile): string | null {
   const ic = cls.innerClasses.find((x) => x.inner === cls.name);
   if (ic?.outer && !(ic.access & 0x0008)) return ic.outer;

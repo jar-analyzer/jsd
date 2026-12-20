@@ -8,13 +8,14 @@ export interface StructureOperations {
   resolveIf(
     b: number,
     nodes: Set<number>,
+    prelude: Stmt[],
   ): {
     condT: import('../../ast/ast.js').Expr;
     T: number;
     condE: import('../../ast/ast.js').Expr;
     E: number;
   };
-  canAbsorb(blk: number, from: number, nodes: Set<number>): boolean;
+  canAbsorb(blk: number, nodes: Set<number>): boolean;
   emitIf(b: number, nodes: Set<number>, follow: Set<number>, wctx: WalkCtx, stmts: Stmt[]): number;
   tryTernaryValue(
     b: number,
@@ -82,11 +83,9 @@ export interface StructureOperations {
   recoverFor(
     header: number,
     backSrc: number,
-    body: Stmt[],
     cond: import('../../ast/ast.js').Expr,
     outerStmts: Stmt[],
-    _wctx: WalkCtx,
-  ): { stmt: Stmt; preStmts: Stmt[] } | null;
+  ): Extract<Stmt, { kind: 'for' }> | null;
   handleTry(
     group: RangeGroup,
     entryBlock: number,

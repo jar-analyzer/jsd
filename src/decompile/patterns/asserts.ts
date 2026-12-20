@@ -7,12 +7,45 @@ import { transformChildren } from './index.js';
 export function foldAsserts(stmts: Stmt[], cls?: ClassFile): Stmt[] {
   const out: Stmt[] = [];
   for (const s of stmts) {
+    if (
+      s.kind === 'if' &&
+      isAssertionsDisabled(s.cond, cls) &&
+      s.elseS?.length === 1 &&
+      s.elseS[0].kind === 'throw' &&
+      isAssertionErrorNew(s.elseS[0].expr)
+    ) {
+      const args = s.elseS[0].expr as Extract<Expr, { kind: 'new' }>;
+      out.push(
+        {
+          kind: 'assert',
+          cond: { kind: 'const', ctype: 'boolean', value: false },
+          msg: args.args[0],
+        },
+        ...foldAsserts(s.thenS, cls),
+      );
+      continue;
+    }
     if (s.kind === 'if' && s.thenS.length === 1) {
       const inner = s.thenS[0];
       if (inner.kind === 'throw' && isAssertionErrorNew(inner.expr)) {
         const cond = stripAssertionDisabled(s.cond, cls);
         if (cond.ok) {
           const args = (inner.expr as { args?: Expr[] }).args ?? [];
+          if (cond.guard) {
+            out.push({
+              kind: 'if',
+              cond: cond.guard,
+              thenS: [
+                {
+                  kind: 'assert',
+                  cond: { kind: 'const', ctype: 'boolean', value: false },
+                  msg: args[0],
+                },
+              ],
+            });
+            if (s.elseS) out.push(...foldAsserts(s.elseS, cls));
+            continue;
+          }
           const assertCond = negateExpr(cond.rest);
           out.push({ kind: 'assert', cond: assertCond, msg: args.length ? args[0] : undefined });
           if (s.elseS) out.push(...foldAsserts(s.elseS, cls));
@@ -30,8 +63,15 @@ function isAssertionErrorNew(e: Expr): boolean {
   return e.kind === 'new' && e.owner === 'java/lang/AssertionError';
 }
 
-function stripAssertionDisabled(cond: Expr, cls?: ClassFile): { ok: boolean; rest: Expr } {
+function stripAssertionDisabled(
+  cond: Expr,
+  cls?: ClassFile,
+): { ok: boolean; rest: Expr; guard?: Expr } {
+  const disabled = (e: Expr) =>
+    e.kind === 'unary' && e.op === '!' && isAssertionsDisabled(e.operand, cls);
+  if (disabled(cond)) return { ok: true, rest: { kind: 'const', ctype: 'boolean', value: true } };
   if (cond.kind === 'binary' && cond.op === '&&') {
+    if (disabled(cond.right)) return { ok: true, rest: cond.left, guard: cond.left };
     const l = cond.left;
     if (l.kind === 'unary' && l.op === '!' && isAssertionsDisabled(l.operand, cls)) {
       return { ok: true, rest: cond.right };

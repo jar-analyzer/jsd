@@ -32,6 +32,23 @@ test('empty or unsupported inputs report that no classes were found', () => {
   assert.throws(() => collectClasses([{ name: 'empty.zip', bytes }], () => ({})), /NO_CLASSES/);
 });
 
+test('metadata-only archives are distinguished from empty and resource archives', () => {
+  const collect = (...extra: string[]) =>
+    collectClasses([{ name: 'lib/library.jar', bytes }], (_: unknown, options: any) => {
+      for (const name of [
+        'META-INF/',
+        'META-INF/MANIFEST.MF',
+        'META-INF/maven/example/lib/pom.xml',
+        'META-INF/maven/example/lib/pom.properties',
+        ...extra,
+      ])
+        assert.equal(options.filter({ name }), false);
+      return {};
+    });
+  assert.throws(() => collect(), /METADATA_ONLY:3/);
+  assert.throws(() => collect('assets/image.png'), /NO_CLASSES/);
+});
+
 test('archive import accepts entries beyond the previous size and class count limits', () => {
   const entries = Object.fromEntries(
     Array.from({ length: 10001 }, (_, index) => [`p/C${index}.class`, bytes]),

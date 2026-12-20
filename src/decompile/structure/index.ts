@@ -55,6 +55,15 @@ export class Structurer {
     }
     const map = new Map<string, RangeGroup>();
     for (const ex of method.code?.exceptions ?? []) {
+      const header = cfg.blockIndexAt[ex.startPc];
+      const loop = this.loops.get(header);
+      if (
+        loop &&
+        cfg.blocks[header].startPc === ex.startPc &&
+        this.t(header).t === 'none' &&
+        loop.backSrcs.includes(cfg.blockIndexAt[ex.handlerPc])
+      )
+        loop.handlerBackEdge = true;
       const key = `${ex.startPc}:${ex.endPc}`;
       let g = map.get(key);
       if (!g) map.set(key, (g = new RangeGroup(ex.startPc, ex.endPc, [])));
@@ -178,6 +187,11 @@ export class Structurer {
         }
       }
       if (groups && groups.length) {
+        const loop = this.loops.get(cur);
+        if (loop?.handlerBackEdge && !this.structuredLoops.has(cur)) {
+          cur = this.handleLoop(loop, cur, nodes, follow, wctx, stmts);
+          continue;
+        }
         cur = this.handleTry(groups[0], cur, nodes, follow, wctx, stmts);
         continue;
       }

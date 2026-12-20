@@ -2,7 +2,7 @@ import { Expr, Stmt } from '../../ast/ast.js';
 import { StructFail } from './types.js';
 import type { LoopInfo, WalkCtx, Breakable } from './types.js';
 import { negate } from './conditions.js';
-import { removeFromTree, dominatesP } from './stmtstrip.js';
+import { dominatesP } from './stmtstrip.js';
 import type { Structurer } from './index.js';
 
 function inductionSlot(s: Stmt): number | null {
@@ -133,7 +133,23 @@ export const loopPart: ThisType<Structurer> &
       }
     }
 
-    {
+    let sharedExit = -1;
+    if (this.t(header).t === 'none') {
+      const forwards = new Set<number>();
+      let jumps = 0;
+      for (const block of loopNodes)
+        for (const successor of this.cfg.blocks[block].succs) {
+          if (loopNodes.has(successor) || !nodes.has(successor)) continue;
+          const term = this.t(successor);
+          if (term.t === 'throw' || term.t === 'return') continue;
+          if (term.t === 'goto' && !this.sim.stmts[successor].length) {
+            forwards.add(term.target);
+            jumps++;
+          } else forwards.add(successor);
+        }
+      if (jumps > 1 && forwards.size === 1) sharedExit = [...forwards][0];
+    }
+    if (!loop.handlerBackEdge) {
       const bodyClosure = new Set<number>();
       const stack: number[] = [];
       for (const b of loopNodes) if (b !== header) stack.push(b);
@@ -143,7 +159,8 @@ export const loopPart: ThisType<Structurer> &
           if (
             sc < 0 ||
             sc === header ||
-            (this.t(header).t === 'switch' && sc === this.cfg.ipdom[header]) ||
+            sc === sharedExit ||
+            (sc === this.cfg.ipdom[header] && !loop.blocks.has(sc)) ||
             loopNodes.has(sc) ||
             bodyClosure.has(sc) ||
             !nodes.has(sc) ||
@@ -272,28 +289,45 @@ export const loopPart: ThisType<Structurer> &
       if (jumpIn !== fallIn) {
         const bodyEntry = jumpIn ? ifT.jumpB : ifT.fallB;
         const cond = jumpIn ? ifT.cond : negate(ifT.cond);
-        const whileStmt: Stmt = { kind: 'while', cond, body: [] };
-        const brk = this.makeLoopBreakable(whileStmt, loopExits, [header, backSrc], after);
+        const prelude = this.sim.stmts[header];
+        const splitExit =
+          wctx.breakables.length === 0 &&
+          after >= 0 &&
+          exitSet.size === 1 &&
+          follow.has(ipd) &&
+          this.cfg.ipdom[after] === ipd &&
+          dominatesP(this.cfg, header, after) &&
+          [...loopNodes].some((x) => x !== header && this.cfg.blocks[x].succs.includes(ipd));
+        const testInside = prelude.length > 0 || splitExit;
+        const rec = testInside ? null : this.recoverFor(header, backSrc, cond, stmts);
+        const stmt: Stmt = rec ?? { kind: 'while', cond: testInside ? null : cond, body: [] };
+        const conditionalTail = this.t(backSrc).t === 'if' && this.sim.stmts[backSrc].length > 0;
+        const brk = this.makeLoopBreakable(
+          stmt,
+          loopExits,
+          conditionalTail ? [header] : [header, backSrc],
+          splitExit ? ipd : after,
+        );
         const wctx2: WalkCtx = {
           implicitEnds: new Set([`${backSrc}->${header}`]),
           breakables: [...wctx.breakables, brk],
         };
+        if (this.sim.stmts[backSrc].length > 0) brk.continueTargets?.delete(backSrc);
         const bodySet = new Set([...loopNodes].filter((x) => x !== header));
         const body = this.walk(bodyEntry, bodySet, new Set([...loopExits]), wctx2);
         this.claimed[header] = true;
-        const rec = this.recoverFor(header, backSrc, body, cond, stmts, wctx2);
-        if (rec) {
-          if ((whileStmt as { label?: string }).label) {
-            (rec.stmt as { label?: string }).label = (whileStmt as { label?: string }).label;
-          }
-          brk.stmt = rec.stmt as { label?: string };
-          stmts.push(...rec.preStmts);
-          stmts.push(rec.stmt);
-        } else {
-          (whileStmt as { body: Stmt[] }).body = body;
-          stmts.push(whileStmt);
+        if (testInside) {
+          const onExit = splitExit ? this.walk(after, nodes, follow, wctx) : [];
+          body.unshift(...prelude, {
+            kind: 'if',
+            cond: negate(cond),
+            thenS: [...onExit, { kind: 'break' }],
+          });
         }
+        stmt.body = body;
+        stmts.push(stmt);
         this.claimed[backSrc] = true;
+        if (splitExit) return -1;
         return this.loopAfter(header, ifT, nodes, loopNodes, exitSet, after);
       }
     }
@@ -338,10 +372,25 @@ export const loopPart: ThisType<Structurer> &
           if (brk.naturalExit === undefined || brk.naturalExit < 0) brk.naturalExit = exitAfterCond;
           if (after < 0) after = exitAfterCond;
         }
+        let updates = selfLoop ? [] : this.sim.stmts[condBlock];
+        const update = updates[0];
+        if (
+          updates.length === 1 &&
+          update.kind === 'expr' &&
+          update.expr.kind === 'assign-expr' &&
+          cond.kind === 'binary' &&
+          cond.left.kind === 'local' &&
+          inductionSlot(update) === cond.left.slot
+        ) {
+          doStmt.cond = { ...cond, left: update.expr };
+          updates = [];
+        }
+        brk.updateBlocks = undefined;
+        if (updates.length) brk.continueTargets?.delete(condBlock);
         const body = selfLoop
           ? [...this.sim.stmts[header]]
-          : this.walk(header, bodySet, new Set([...loopExits]), wctx2);
-        if (!selfLoop) body.push(...this.sim.stmts[condBlock]);
+          : this.walk(header, bodySet, stop, wctx2);
+        if (updates.length) body.push(...updates);
         this.claimed[condBlock] = true;
         this.claimed[header] = true;
         (doStmt as { body: Stmt[] }).body = body;
@@ -361,14 +410,12 @@ export const loopPart: ThisType<Structurer> &
       return after;
     }
     const wStmt: Stmt = { kind: 'while', cond: null, body: [] };
-    const brk = this.makeLoopBreakable(wStmt, loopExits, [header, backSrc], after);
-    const wctx2: WalkCtx = {
-      implicitEnds: new Set([`${backSrc}->${header}`]),
+    const brk = this.makeLoopBreakable(wStmt, loopExits, [header], after);
+    if (this.cfg.blocks[backSrc].preds.length > 1) brk.updateBlocks = new Set([backSrc]);
+    const body = this.walk(header, loopNodes, loopExits, {
+      implicitEnds: new Set(),
       breakables: [...wctx.breakables, brk],
-    };
-    const bodySet = new Set([...loopNodes].filter((x) => x !== backSrc || backSrc === header));
-    const body = this.walk(header, bodySet, new Set([...loopExits]), wctx2);
-    if (backSrc !== header) body.push(...this.sim.stmts[backSrc]);
+    });
     this.claimed[backSrc] = true;
     this.claimed[header] = true;
     (wStmt as { body: Stmt[] }).body = body;
@@ -416,11 +463,9 @@ export const loopPart: ThisType<Structurer> &
   recoverFor(
     header: number,
     backSrc: number,
-    body: Stmt[],
     cond: Expr,
     outerStmts: Stmt[],
-    _wctx: WalkCtx,
-  ): { stmt: Stmt; preStmts: Stmt[] } | null {
+  ): Extract<Stmt, { kind: 'for' }> | null {
     const updStmts = this.sim.stmts[backSrc];
     if (!updStmts.length) return null;
     const last = updStmts[updStmts.length - 1];
@@ -448,11 +493,6 @@ export const loopPart: ThisType<Structurer> &
     }
     outerStmts.pop();
     updStmts.pop();
-    const body2 = body.filter((s) => s !== last);
-    removeFromTree(body2, last);
-    return {
-      stmt: { kind: 'for', init: [initLast], cond, update: [last], body: body2 },
-      preStmts: [],
-    };
+    return { kind: 'for', init: [initLast], cond, update: [last], body: [] };
   },
 };

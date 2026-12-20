@@ -23,8 +23,8 @@ export function recoverResources(
   )
     return null;
   const candidates = [
-    () => detectTwr(state, group, nodes, stmts),
     () => detectTwr9(state, group, nodes, stmts, wctx),
+    () => detectTwr(state, group, nodes, stmts),
     () => detectTwr8(state, group, nodes, stmts, wctx),
   ];
   for (const recognize of candidates) {

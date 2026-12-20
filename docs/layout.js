@@ -1,12 +1,23 @@
 const sidebar = document.getElementById('sidebar');
 const handle = document.getElementById('resizeSidebar');
 const explorer = document.getElementById('btnExplorer');
+const search = document.getElementById('btnSearch');
 const mobile = matchMedia('(max-width: 700px)');
 let dragging = false;
 
-export function showExplorer(show) {
+export function showExplorer(show, searching = !document.getElementById('globalPanel').hidden) {
   document.body.classList.toggle('sidebar-hidden', !show);
-  explorer.setAttribute('aria-expanded', String(show));
+  document.getElementById('globalPanel').hidden = !searching;
+  document.getElementById('filesPanel').hidden = searching;
+  explorer.setAttribute('aria-expanded', String(show && !searching));
+  search.setAttribute('aria-expanded', String(show && searching));
+  document.getElementById('sidebarFiles').setAttribute('aria-pressed', String(!searching));
+  document.getElementById('sidebarSearch').setAttribute('aria-pressed', String(searching));
+}
+
+export function showFileFilter() {
+  showExplorer(true, false);
+  document.getElementById('search').focus();
 }
 
 function setWidth(width) {
@@ -18,12 +29,9 @@ function setWidth(width) {
 }
 
 explorer.addEventListener('click', () =>
-  showExplorer(document.body.classList.contains('sidebar-hidden')),
+  showExplorer(explorer.getAttribute('aria-expanded') !== 'true', false),
 );
-document.getElementById('btnSearch').addEventListener('click', () => {
-  showExplorer(true);
-  document.getElementById('search').focus();
-});
+document.getElementById('sidebarFiles').addEventListener('click', () => showExplorer(true, false));
 handle.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   dragging = true;

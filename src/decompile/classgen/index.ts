@@ -22,6 +22,7 @@ import {
 import { annotationStr } from './annotations.js';
 import { anonPart } from './anon.js';
 import { membersPart } from './members.js';
+import { MethodLocations, type MethodLocation } from './method-locations.js';
 
 export { buildMethodSig } from './methodsig.js';
 export { annotationStr } from './annotations.js';
@@ -34,13 +35,16 @@ export interface ClassSource {
   status: DecompileStatus;
   diagnostics: DecompileDiagnostic[];
   nestedIn?: string;
+  methodLocations?: MethodLocation[];
 }
+
+export type NestedSource = Pick<ClassSource, 'source' | 'methodLocations'>;
 
 export function generateClass(
   ctx: Ctx,
   cls: ClassFile,
   standalone: boolean,
-  nestedBodies: string[] = [],
+  nestedBodies: NestedSource[] = [],
   ownNested: Set<string> = new Set(),
 ): ClassSource {
   const gen = new ClassGenerator(ctx, cls, standalone, nestedBodies, ownNested);
@@ -49,6 +53,7 @@ export function generateClass(
 
 export class ClassGenerator {
   out: string[];
+  methodMarks?: MethodLocations;
   refs = new Set<string>();
   nameResolver: (internal: string) => string = (n) => this.ctx.className(n);
   anonClasses = new Map<string, AnonInfo>();
@@ -63,7 +68,7 @@ export class ClassGenerator {
     readonly ctx: Ctx,
     readonly cls: ClassFile,
     readonly standalone: boolean,
-    readonly nestedBodies: string[] = [],
+    readonly nestedBodies: NestedSource[] = [],
     readonly ownNested: Set<string> = new Set(),
   ) {
     this.out = new OutputLines(ctx.budget);
@@ -109,6 +114,7 @@ export class ClassGenerator {
       if (pkg) head.push(`package ${pkg};`, '');
       if (imports.length) head.push(...imports.map((i) => `import ${i};`), '');
     }
+    if (this.ctx.opts.methodLocations) this.methodMarks = new MethodLocations(this.cls.name);
     this.renderBody();
     let body = [...head, ...this.out].join('\n');
     if (this.nestedBodies.length) {
@@ -116,7 +122,7 @@ export class ClassGenerator {
       const indent = this.standalone ? '' : '    ';
       const nestedText = this.nestedBodies
         .map((b) =>
-          b
+          b.source
             .split('\n')
             .map((l) => (l ? indent + '    ' + l : l))
             .join('\n'),
@@ -126,6 +132,7 @@ export class ClassGenerator {
     }
     this.ctx.budget.previewSource(body);
     const source = formatJavaSource(body + '\n', this.ctx.opts.javaFormat, this.ctx.budget);
+    const methodLocations = this.methodMarks?.resolve(source, head, this.out, this.nestedBodies);
     this.ctx.budget.check();
     if (this.standalone) this.ctx.budget.outputChars(source.length);
     const simple = this.memberName(simpleOf(this.ctx.className(this.cls.name)));
@@ -133,6 +140,7 @@ export class ClassGenerator {
       name: this.cls.name,
       path: (pkg ? pkg.replace(/\./g, '/') + '/' : '') + simple + '.java',
       source,
+      ...(methodLocations && { methodLocations }),
       status: diagnosticStatus(this.ctx.diagnostics.snapshot()),
       diagnostics: this.ctx.diagnostics.snapshot(),
     };
@@ -211,7 +219,17 @@ export class ClassGenerator {
       if (candidates && candidates.size > 1) return display;
 
       if (!this.standalone && display !== this.ctx.className(this.cls.name)) return display;
-      if (display === this.ctx.className(this.cls.name)) return simple;
+      if (display === this.ctx.className(this.cls.name)) {
+        const member = this.ctx.innerClass(this.cls.name);
+        if (
+          !this.standalone &&
+          member?.outer &&
+          member.access & Acc.Static &&
+          this.cls.superName !== 'java/lang/Object'
+        )
+          return display;
+        return simple;
+      }
       const pkg = this.cls.name.includes('/')
         ? this.cls.name.slice(0, this.cls.name.lastIndexOf('/'))
         : '';
@@ -307,9 +325,10 @@ export class ClassGenerator {
         a |= 0x0008;
       }
     }
-    if (icSelf && !this.standalone && icSelf.access & 0x0002) a |= 0x0002;
-    if (icSelf && !this.standalone && icSelf.access & 0x0004) a |= 0x0004;
-    if (icSelf && !this.standalone && icSelf.access & 0x0001) a |= 0x0001;
+    if (icSelf && !this.standalone) {
+      const visibility = Acc.Private | Acc.Protected | Acc.Public;
+      a = (a & ~visibility) | (icSelf.access & visibility);
+    }
     if (icSelf && !this.standalone && icSelf.access & 0x0010) a |= 0x0010;
     if (icSelf && !this.standalone && icSelf.access & 0x0400) a |= 0x0400;
     this.isEnum = (a & Acc.Enum) !== 0;
@@ -319,6 +338,8 @@ export class ClassGenerator {
     const mods: string[] = [];
     const isEnumCls = (a & Acc.Enum) !== 0;
     if (a & Acc.Public) mods.push('public');
+    else if (a & Acc.Private) mods.push('private');
+    else if (a & Acc.Protected) mods.push('protected');
     if (a & Acc.Final && !isEnumCls) mods.push('final');
     if (a & Acc.Abstract && !isEnumCls) mods.push('abstract');
     if (a & Acc.Static && !this.standalone && !isEnumCls) mods.push('static');
@@ -489,7 +510,11 @@ export interface ClassGenerator {
   renderMethod(m: MethodInfo): void;
   enumConstantArgs(): Map<string, string>;
   filterClinit(stmts: import('../../ast/ast.js').Stmt[]): import('../../ast/ast.js').Stmt[];
-  methodHeader(m: MethodInfo, sig: MethodSigInfo, rc: RenderCtx): string;
+  methodHeader(
+    m: MethodInfo,
+    sig: MethodSigInfo,
+    rc: RenderCtx,
+  ): { header: string; offset: number; length: number };
   methodRenderCtx(m: MethodInfo, stmts?: import('../../ast/ast.js').Stmt[]): RenderCtx;
   constValueStr(f: FieldInfo): string | null;
 }

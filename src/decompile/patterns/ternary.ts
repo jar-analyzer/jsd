@@ -370,6 +370,13 @@ export function firstReadExpectsBoolean(list: Stmt[], slot: number, bctx: BoolFo
           checkExpr(st.monitor, false);
           check(st.body);
           break;
+        case 'try':
+          for (const resource of st.resources ?? [])
+            if (resource.init) checkExpr(resource.init, false);
+          check(st.body);
+          for (const handler of st.catches) check(handler.body);
+          if (st.finallyS) check(st.finallyS);
+          break;
         case 'local-decl':
           if (st.init) checkExpr(st.init, isPrimBool(st.jtype));
           break;

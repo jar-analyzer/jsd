@@ -1,5 +1,5 @@
 import { annotatedType } from './type-annotations.js';
-import { uniqueName } from './printer/context.js';
+import { lookupDeclared, uniqueName } from './printer/context.js';
 import { Expr, Stmt, walkStmt } from '../ast/ast.js';
 import type { ClassFile, MemberRef, MethodHandleRef, MethodInfo } from '../classfile/model.js';
 import {
@@ -105,7 +105,16 @@ function resolveLambdaBody(e: Expr, rc: RenderCtx): string | null {
     paramSlots.push(slot);
     slot += p.kind === 'prim' && (p.name === 'long' || p.name === 'double') ? 2 : 1;
   }
-  const capturedExprs: Expr[] = [...captured];
+  const captures = new Map<number, string>();
+  let reserved = -captured.length - 1;
+  for (const scope of rc.scopes) for (const name of scope.values()) captures.set(reserved--, name);
+  const capturedExprs: Expr[] = captured.map((value, index) => {
+    if (value.kind !== 'local') return value;
+    const slot = -1 - index;
+    const name = lookupDeclared(rc, value.slot);
+    captures.set(slot, name);
+    return { ...value, slot, name, jtype: value.jtype ?? rc.declTypes?.get(value.slot) };
+  });
   const capturedCount = Math.min(capturedExprs.length, paramSlots.length);
   const lambdaParamCount = paramSlots.length - capturedCount;
   if (lambdaParamCount < 0) return fail(ref.name);
@@ -118,7 +127,7 @@ function resolveLambdaBody(e: Expr, rc: RenderCtx): string | null {
   for (let i = capturedCount; i < paramSlots.length; i++) {
     const pi = i - capturedCount;
     const lvtName = lvtNameFor(m, paramSlots[i]);
-    names.set(paramSlots[i], lvtName ?? `${samName === 'test' ? 't' : 'v'}${pi}`);
+    names.set(paramSlots[i], uniqueName(rc, lvtName ?? `${samName === 'test' ? 't' : 'v'}${pi}`));
   }
   const instArg = bm.args.find((a) => a.kind === 'methodType' && a !== bm.args[0]);
   const firstParamIdx = isStaticImpl ? 0 : 1;
@@ -164,7 +173,7 @@ function resolveLambdaBody(e: Expr, rc: RenderCtx): string | null {
     body.stmts.length && lastS.kind === 'return' && !(lastS as { expr?: unknown }).expr
       ? body.stmts.slice(0, -1)
       : body.stmts;
-  const rewritten = substitute(trimmed, subst, names, rc);
+  const rewritten = substitute(trimmed, subst, rc);
   const nestedTarget = (value: Expr): Expr =>
     value.kind === 'invoke' && value.owner === 'java/lang/invoke/LambdaMetafactory'
       ? {
@@ -194,18 +203,23 @@ function resolveLambdaBody(e: Expr, rc: RenderCtx): string | null {
     body: exprBody === undefined ? rewritten : [],
     exprBody,
   };
-  const previousReturnType = rc.returnType;
-  rc.returnType = implDesc.ret;
-  rc.scopes.push(new Map());
-  try {
-    paramSlots.slice(capturedCount).forEach((slot, i) => {
-      rc.scopes[rc.scopes.length - 1].set(slot, names.get(slot) ?? `v${i}`);
-    });
-    return exprStr(lam, rc, 1);
-  } finally {
-    rc.returnType = previousReturnType;
-    rc.scopes.pop();
-  }
+  const lambdaContext: RenderCtx = {
+    ...rc,
+    returnType: implDesc.ret,
+    scopes: [captures],
+    declared: new Set(captures.keys()),
+    lambdaResolver: (e) => resolveLambda(e, lambdaContext),
+    declHistory: new Map(),
+    declTypes: new Map(),
+    slotNames: new Map(names),
+    slotTypes: new Map(),
+  };
+  paramSlots.slice(capturedCount).forEach((slot, i) => {
+    captures.set(slot, names.get(slot) ?? `v${i}`);
+    lambdaContext.declared.add(slot);
+    lambdaContext.slotTypes.set(slot, lambdaParamTypes[i]);
+  });
+  return exprStr(lam, lambdaContext, 1);
 }
 
 function functionalTarget(
@@ -410,12 +424,7 @@ function lvtNameFor(m: MethodInfo, slot: number): string | null {
   return null;
 }
 
-function substitute(
-  stmts: Stmt[],
-  subst: Map<number, Expr>,
-  names: Map<number, string>,
-  rc: RenderCtx,
-): Stmt[] {
+function substitute(stmts: Stmt[], subst: Map<number, Expr>, rc: RenderCtx): Stmt[] {
   const subE = (e: Expr): Expr => {
     if (!e || typeof e !== 'object') return e;
     if (e.kind === 'local' && subst.has(e.slot)) {
@@ -488,7 +497,6 @@ function substitute(
         return e;
     }
   };
-  const rename = (slot: number): string | undefined => names.get(slot);
   const subS = (s: Stmt): Stmt => {
     switch (s.kind) {
       case 'expr':
@@ -555,12 +563,7 @@ function substitute(
     }
     return s;
   };
-  const out = stmts.map(subS);
-  for (const [slot, name] of names) {
-    if (!rc.slotNames.has(slot)) rc.slotNames.set(slot, name);
-  }
-  void rename;
-  return out;
+  return stmts.map(subS);
 }
 
 function singleExprBody(stmts: Stmt[], expectedParams: number): Expr | undefined {

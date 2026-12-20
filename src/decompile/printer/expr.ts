@@ -175,8 +175,18 @@ function exprPrec(e: Expr, rc: RenderCtx): [string, number] {
         return [formatJavaCall(`${resolve(e.owner, rc)}.${methodName}`, args), PREC.postfix];
       }
       if (e.superCall) {
-        if (e.name === '<init>') return [formatJavaCall(typeArgs + 'super', args), PREC.postfix];
-        if (e.owner !== rc.className && !isClassSuper(e.owner, rc)) {
+        if (e.name === '<init>') {
+          const inner = innerClassCtorInfo(e.owner, e.descriptor, rc);
+          if (inner && e.args.length) {
+            const first = e.args[0];
+            const implicit =
+              first.kind === 'local' && first.slot === 1 && rc.outerParameter === inner.outer;
+            const prefix = implicit ? '' : exprStr(first, rc, PREC.postfix) + '.';
+            return [formatJavaCall(prefix + typeArgs + 'super', args.slice(1)), PREC.postfix];
+          }
+          return [formatJavaCall(typeArgs + 'super', args), PREC.postfix];
+        }
+        if (rc.ctx.lookup(rc.className)?.interfaces.includes(e.owner)) {
           return [
             formatJavaCall(`${resolve(e.owner, rc)}.super.${methodName}`, args),
             PREC.postfix,
@@ -223,19 +233,18 @@ function exprPrec(e: Expr, rc: RenderCtx): [string, number] {
           (entry) =>
             entry.targetType === 0x10 &&
             entry.index ===
-              (cf.superName === anon.superInternal
+              (cf.superName === anon.superType.name
                 ? 65535
-                : cf.interfaces.indexOf(anon.superInternal)),
+                : cf.interfaces.indexOf(anon.superType.name)),
         );
         const superDisplay = typeStr(
-          e.annotatedType ??
-            annotatedType({ kind: 'class', name: anon.superInternal }, superAnnotations, rc.ctx),
+          e.annotatedType ?? annotatedType(anon.superType, superAnnotations, rc.ctx),
           rc,
         );
         const args = (anon.superArgIndices ?? []).map((index) =>
           exprStr(e.args[index], rc, PREC.lambda),
         );
-        const captureValues = new Map<string, Expr>();
+        const captureValues = new Map<string, Expr>(rc.fieldValues);
         for (const capture of anon.captureFields ?? []) {
           const value = structuredClone(e.args[capture.index]);
           if (!value) throw new Error('Missing anonymous capture argument');
@@ -263,12 +272,12 @@ function exprPrec(e: Expr, rc: RenderCtx): [string, number] {
         const qualified = e.outer ? `${exprStr(e.outer, rc, PREC.postfix)}.` : '';
         return [formatJavaCall(`${qualified}new ${local.simpleName}`, args), PREC.postfix - 1];
       }
-      const innerCtor = innerClassCtorInfo(e.owner, rc);
+      const innerCtor = innerClassCtorInfo(e.owner, e.descriptor, rc);
       if (innerCtor) {
         const first = e.args[0];
         let args = e.args.map((a) => exprStr(a, rc, PREC.lambda));
         let prefix = '';
-        if (args.length > 0 && innerCtor.dropFirst) {
+        if (args.length > 0) {
           args = args.slice(1);
           if (first) {
             const outer = rc.ctx.innerClass(e.owner)?.outer;
@@ -336,21 +345,14 @@ function exprPrec(e: Expr, rc: RenderCtx): [string, number] {
     }
     case 'field-get': {
       const captured =
-        e.target?.kind === 'this' ? rc.fieldValues?.get(e.owner + '#' + e.name) : undefined;
+        rc.fieldValues && enclosingTarget(e.target, rc) === e.owner
+          ? rc.fieldValues.get(e.owner + '#' + e.name)
+          : undefined;
       if (captured) return [exprStr(captured, rc, PREC.postfix), PREC.postfix];
       const fieldName = e.name;
       if (e.target) {
-        if (
-          e.name.startsWith('this$') &&
-          e.target.kind === 'this' &&
-          e.owner === rc.className &&
-          rc.ctx
-            .lookup(e.owner)
-            ?.fields.some((f) => f.name === e.name && (f.synthetic || f.access & 0x1000))
-        ) {
-          const outer = outerOf(rc, e.owner);
-          if (outer) return [`${resolve(outer, rc)}.this`, PREC.postfix];
-        }
+        const outer = enclosingTarget(e, rc);
+        if (outer) return [`${resolve(outer, rc)}.this`, PREC.postfix];
         if (e.target.kind === 'this' && e.owner === rc.className) {
           return [`this.${fieldName}`, PREC.postfix];
         }
@@ -436,30 +438,42 @@ function exprPrec(e: Expr, rc: RenderCtx): [string, number] {
   }
 }
 
-function isClassSuper(owner: string, rc: RenderCtx): boolean {
-  const cf = rc.ctx.lookup(rc.className);
-  return cf?.superName === owner;
-}
-
 export function inferInitType(e: Expr, rc?: RenderCtx): JType | undefined {
   return initialType(e, rc?.ctx);
 }
 
+function enclosingTarget(expr: Expr | undefined, rc: RenderCtx): string | undefined {
+  if (expr?.kind === 'this') return rc.className;
+  if (expr?.kind === 'outer-this') return expr.owner;
+  if (
+    expr?.kind !== 'field-get' ||
+    !expr.name.startsWith('this$') ||
+    enclosingTarget(expr.target, rc) !== expr.owner
+  )
+    return;
+  const outer = outerOf(rc, expr.owner);
+  if (
+    outer &&
+    rc.ctx
+      .lookup(expr.owner)
+      ?.fields.some(
+        (field) =>
+          field.name === expr.name &&
+          field.descriptor === `L${outer};` &&
+          (field.synthetic || field.access & 0x1000),
+      )
+  )
+    return outer;
+}
+
 function innerClassCtorInfo(
   owner: string,
+  descriptor: string | undefined,
   rc: RenderCtx,
-): { simpleName: string; dropFirst: boolean } | null {
-  const cf = rc.ctx.lookup(owner);
-  if (!cf) return null;
-  const ic = cf.innerClasses.find((x) => x.inner === owner);
-  if (!ic?.outer) return null;
-  if (ic.access & 0x0008) return null;
-  const ctor = cf.methods.find((m) => m.name === '<init>');
-  if (!ctor) return null;
-  const outerRef =
-    cf.fields.some((f) => f.name === 'this$0') || ctor.descriptor.startsWith(`(L${ic.outer}`);
-  if (!outerRef) return null;
-  return { simpleName: ic.innerName ?? simpleOf(nestedDisplay(owner)), dropFirst: true };
+): { simpleName: string; outer: string } | null {
+  const ic = rc.ctx.innerClass(owner);
+  if (!ic?.outer || ic.access & 0x0008 || !descriptor?.startsWith(`(L${ic.outer};`)) return null;
+  return { simpleName: ic.innerName ?? simpleOf(nestedDisplay(owner)), outer: ic.outer };
 }
 
 function assignTargetStr(t: AssignTarget, rc: RenderCtx): string {

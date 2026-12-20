@@ -4,17 +4,12 @@
 @import url('./welcome.css');
 @import url('./editor-tabs.css');
 
+@import url('./themes.css');
+@import url('./global-search.css');
+@import url('./bytecode.css');
+
 :root {
-  color-scheme: dark;
-  --bg: #1e1e1e;
-  --panel: #252526;
-  --border: #303031;
-  --fg: #cccccc;
-  --muted: #969696;
-  --accent: #007acc;
-  --sel: #094771;
   --sidebar-width: 280px;
-  --code-bg: #1e1e1e;
 }
 * {
   box-sizing: border-box;
@@ -45,6 +40,7 @@ body {
   flex: 1;
 }
 button,
+select,
 input {
   font: inherit;
 }
@@ -57,17 +53,18 @@ button {
   cursor: pointer;
 }
 button:hover:not(:disabled) {
-  background: #ffffff14;
+  background: var(--hover);
 }
 button:disabled {
   opacity: 0.4;
   cursor: default;
 }
 button:focus-visible,
+select:focus-visible,
 a:focus-visible,
 input:focus-visible,
 [tabindex]:focus-visible {
-  outline: 1px solid #007fd4;
+  outline: 1px solid var(--focus);
   outline-offset: -1px;
 }
 header {
@@ -77,18 +74,18 @@ header {
   align-items: center;
   gap: 14px;
   padding: 0 12px;
-  background: #323233;
-  border-bottom: 1px solid #252526;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--panel);
 }
 .logo {
-  color: #e8e8e8;
+  color: var(--bright);
   text-decoration: none;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.7px;
 }
 .logo span {
-  color: #75beff;
+  color: var(--link);
 }
 .workspace-title {
   position: absolute;
@@ -98,7 +95,7 @@ header {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: #bdbdbd;
+  color: var(--fg);
   font-size: 12px;
   pointer-events: none;
 }
@@ -107,13 +104,13 @@ header .tag {
   font-size: 11px;
 }
 header .primary {
-  background: #0e639c;
-  color: #fff;
+  background: var(--primary);
+  color: var(--on-accent);
   font-size: 12px;
   padding: 2px 12px;
 }
-header .primary:hover {
-  background: #1177bb;
+header .primary:hover:not(:disabled) {
+  background: var(--primary-hover);
 }
 #langSwitch {
   display: flex;
@@ -122,11 +119,11 @@ header .primary:hover {
 #langSwitch button {
   font-size: 11px;
   padding: 2px 6px;
-  color: #aaa;
+  color: var(--muted);
 }
 #langSwitch .on {
-  color: #fff;
-  background: #ffffff12;
+  color: var(--bright);
+  background: var(--hover);
 }
 main {
   flex: 1;
@@ -140,7 +137,7 @@ main {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  background: #333333;
+  background: var(--chrome);
 }
 #activityBar button,
 #activityBar a {
@@ -148,7 +145,7 @@ main {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #969696;
+  color: var(--muted);
   padding: 12px;
   border: 0;
   border-radius: 0;
@@ -162,17 +159,13 @@ main {
 }
 #activityBar button:hover,
 #activityBar a:hover {
-  color: #fff;
+  color: var(--bright);
   background: transparent;
 }
-#activityBar #btnExplorer {
-  color: #fff;
-  border-left: 2px solid #fff;
+#activityBar button[aria-expanded='true'] {
+  color: var(--bright);
+  border-left: 2px solid var(--bright);
   padding-left: 10px;
-}
-.sidebar-hidden #activityBar #btnExplorer {
-  color: #969696;
-  border-color: transparent;
 }
 #resizeSidebar {
   width: 4px;
@@ -203,8 +196,8 @@ footer {
   align-items: center;
   gap: 18px;
   padding: 0 12px;
-  background: #007acc;
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 11px;
   white-space: nowrap;
   overflow: hidden;

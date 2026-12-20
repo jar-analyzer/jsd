@@ -6,30 +6,29 @@ header .workspace-title {
   width: min(420px, 36%);
   height: 26px;
   padding: 2px 10px;
-  border: 1px solid #525252;
-  background: #3c3c3c;
+  border: 1px solid var(--outline);
+  background: var(--input);
   border-radius: 5px;
   pointer-events: auto;
   text-align: left;
 }
 .workspace-title kbd {
-  color: #aaa;
+  color: var(--muted);
   font: 10px inherit;
   white-space: nowrap;
 }
 #findBar {
-  position: absolute;
-  top: 60px;
-  right: 14px;
-  z-index: 4;
+  flex: none;
+  align-self: flex-end;
+  margin-right: 14px;
   display: flex;
   align-items: center;
   gap: 3px;
   width: min(460px, calc(100% - 20px));
   padding: 5px;
-  background: #252526;
-  border: 1px solid #454545;
-  border-top: 2px solid #007acc;
+  background: var(--panel);
+  border: 1px solid var(--outline);
+  border-top: 2px solid var(--accent);
   box-shadow: 0 3px 10px #0006;
 }
 .find-input-wrap {
@@ -38,12 +37,13 @@ header .workspace-title {
   display: flex;
   align-items: center;
   padding-right: 2px;
-  background: #3c3c3c;
+  background: var(--input);
   border: 1px solid transparent;
 }
 .find-input-wrap:focus-within {
-  border-color: #007fd4;
+  border-color: var(--focus);
 }
+#globalInput,
 #findInput {
   width: 0;
   min-width: 0;
@@ -52,23 +52,26 @@ header .workspace-title {
   outline: none;
   background: transparent;
   padding: 3px 5px;
-  color: #ddd;
+  color: var(--text);
   font-size: 12px;
 }
 .find-input-wrap:has([aria-invalid='true']) {
-  border-color: #be1100;
+  border-color: var(--danger);
 }
+#globalPanel .find-input-wrap button,
 #findBar button {
   padding: 1px 4px;
   min-width: 22px;
   height: 24px;
   font-size: 13px;
 }
+#globalPanel button[aria-pressed='true'],
 #findBar button[aria-pressed='true'] {
-  color: #fff;
-  background: #094771;
-  border-color: #007fd4;
+  color: var(--bright);
+  background: var(--sel);
+  border-color: var(--focus);
 }
+#globalWord,
 #findWord {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -77,17 +80,18 @@ header .workspace-title {
   flex: none;
   min-width: 42px;
   text-align: center;
-  color: #bbb;
+  color: var(--fg);
   font-size: 11px;
 }
 mark.find-match {
+  scroll-margin-inline-start: 90px;
   color: inherit;
-  background: #613c17;
-  outline: 1px solid #a96f23;
+  background: var(--match);
+  outline: 1px solid var(--match-outline);
 }
 mark.find-match.active {
-  background: #515c6a;
-  outline-color: #f0a84f;
+  background: var(--active-match);
+  outline-color: var(--active-outline);
 }
 #quickOpen {
   position: fixed;
@@ -98,9 +102,9 @@ mark.find-match.active {
   max-height: min(65vh, 550px);
   margin: 0;
   padding: 6px 0 0;
-  color: #ddd;
-  background: #252526;
-  border: 1px solid #454545;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--outline);
   border-radius: 6px;
   box-shadow: 0 8px 32px #0009;
   overflow: hidden;
@@ -118,9 +122,9 @@ mark.find-match.active {
   width: 0;
   flex: 1;
   padding: 7px 9px;
-  color: #ddd;
-  background: #3c3c3c;
-  border: 1px solid #007fd4;
+  color: var(--text);
+  background: var(--input);
+  border: 1px solid var(--focus);
   border-radius: 2px;
 }
 #quickClose {
@@ -141,10 +145,10 @@ mark.find-match.active {
   min-height: 29px;
 }
 .quick-result:hover {
-  background: #2a2d2e;
+  background: var(--hover);
 }
 .quick-result[aria-selected='true'] {
-  background: #04395e;
+  background: var(--sel);
 }
 .quick-name {
   flex: none;
@@ -155,7 +159,7 @@ mark.find-match.active {
   white-space: nowrap;
 }
 .quick-path {
-  color: #999;
+  color: var(--muted);
   font-size: 11px;
   overflow: hidden;
   white-space: nowrap;
@@ -166,22 +170,23 @@ mark.find-match.active {
   justify-content: space-between;
   gap: 12px;
   padding: 5px 10px;
-  border-top: 1px solid #333;
-  color: #999;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
   font-size: 10px;
 }
 #quickEmpty {
   padding: 20px 12px;
-  color: #999;
+  color: var(--muted);
 }
 @media (max-width: 700px) {
   header .workspace-title {
     display: none;
   }
   #findBar {
-    right: 5px;
+    margin-right: 5px;
     width: calc(100% - 10px);
   }
+  #globalPanel .find-input-wrap button,
   #findBar button {
     min-width: 20px;
     padding: 1px 3px;

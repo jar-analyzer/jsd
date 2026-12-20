@@ -1,9 +1,11 @@
 import { t } from './i18n.js';
+import { wrapTextRanges } from './find-highlight.js';
 
 const $ = (id) => document.getElementById(id);
 let highlighter;
 let renderedResult;
 let renderedSource;
+let renderedLocations;
 let renderedHighlighter;
 export const escapeHtml = (text) =>
   text.replace(
@@ -69,7 +71,14 @@ export function renderSource(result) {
     item.textContent = `${location ? location + ': ' : ''}${diagnostic.message}`;
     $('diagnosticList').append(item);
   }
-  if (renderedSource === source && renderedHighlighter === highlighter) return;
+  const locations = result?.methodLocations;
+  if (
+    renderedSource === source &&
+    renderedHighlighter === highlighter &&
+    renderedLocations === locations
+  )
+    return;
+  renderedLocations = locations;
   renderedSource = source;
   renderedHighlighter = highlighter;
   const top = $('codeWrap').scrollTop;
@@ -95,6 +104,18 @@ export function renderSource(result) {
     } catch {
       code.textContent = source;
     }
+  }
+  if (locations?.length) {
+    const ranges = locations.map(({ offset, length }) => ({ start: offset, end: offset + length }));
+    wrapTextRanges(code, ranges, (i) => {
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'method-link';
+      link.dataset.method = String(i);
+      link.dataset.i18nTitle = 'jumpToBytecode';
+      link.title = t('jumpToBytecode');
+      return link;
+    });
   }
   $('code').replaceChildren(numbers, code);
   $('codeWrap').scrollTop = top;

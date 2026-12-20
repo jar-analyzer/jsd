@@ -2,7 +2,10 @@ import { setupEditorTabs } from './editor-tabs.js';
 import { setupWelcome } from './welcome.js';
 import { setupFind } from './editor-find.js';
 import { setupQuickOpen } from './quick-open.js';
-import { showExplorer } from './layout.js';
+import { showExplorer, showFileFilter } from './layout.js';
+import { setupGlobalSearch } from './global-search.js';
+import { setupBytecode } from './bytecode.js';
+import { setupTheme } from './theme.js';
 import { t, applyStatic, setLang } from './i18n.js';
 import { Workspace } from './workspace.js';
 import { WorkerClient } from './worker-client.js';
@@ -11,7 +14,16 @@ import { renderSource, flash, errorText, loadHighlighter } from './view.js';
 
 const workspace = new Workspace();
 const engine = new WorkerClient();
-const finder = setupFind(() => workspace.current?.source ?? '');
+const $ = (id) => document.getElementById(id);
+const finder = setupFind(() => ($('bytecode').hidden ? (workspace.current?.source ?? '') : ''));
+const bytecode = setupBytecode(workspace, finder, savePosition, restorePosition);
+const globalSearch = setupGlobalSearch(workspace, async (path, query, options, index) => {
+  $('search').value = '';
+  finder.close(false);
+  bytecode.show(false);
+  const selected = await selectClass(path, true);
+  if (selected?.source) finder.reveal(query, options, index);
+});
 setupQuickOpen(
   () => workspace.visibleFiles,
   (path) => {
@@ -22,14 +34,13 @@ setupQuickOpen(
     selectClass(path);
   },
 );
-const $ = (id) => document.getElementById(id);
 let task = 0;
 let loadingKey = null;
 const positions = new Map();
 const editorTabs = setupEditorTabs(workspace, selectClass, closeTabs);
 
 function savePosition() {
-  if (workspace.currentPath)
+  if (workspace.currentPath && $('bytecode').hidden)
     positions.set(workspace.currentPath, {
       top: $('codeWrap').scrollTop,
       left: $('codeWrap').scrollLeft,
@@ -66,16 +77,18 @@ function busy(key) {
 function refresh() {
   $('sidebar').classList.toggle('has-files', !!workspace.files.size);
   $('breadcrumbs').textContent = workspace.selected?.split('/').join(' › ') ?? t('pickClass');
-  $('btnSearch').disabled = $('btnQuickOpen').disabled = !workspace.files.size;
+  $('btnQuickOpen').disabled = !workspace.files.size;
   $('toolbar').hidden = !workspace.files.size;
   $('btnClear').disabled = !workspace.files.size;
-  const count = [...workspace.visibleFiles.keys()].filter((path) => /\.class$/i.test(path)).length;
+  const count = workspace.families.size;
   $('statFiles').textContent = workspace.files.size
     ? t(count === 1 ? 'classOne' : 'classMany', { n: count })
     : t('statNone');
   $('statCache').textContent = workspace.cache.size ? t('cached', { n: workspace.cache.size }) : '';
   buildTree(workspace.selected, $('search').value.trim().toLowerCase());
   renderSource(workspace.current);
+  bytecode.refresh();
+  globalSearch.refresh();
   editorTabs.refresh();
   finder.refresh();
   busy(loadingKey);
@@ -86,6 +99,13 @@ function cancel() {
   workspace.cancel();
   engine.cancel();
   busy(null);
+}
+
+function reportError(error, path) {
+  const metadata = /^METADATA_ONLY:(\d+)$/.exec(error.message);
+  if (!metadata) return flash(errorText(error), true);
+  const name = path?.split(/[\\/]/).pop();
+  flash((name ? name + ' · ' : '') + t('metadataOnly', { n: metadata[1] }));
 }
 
 async function selectClass(path, force = false) {
@@ -115,8 +135,9 @@ async function selectClass(path, force = false) {
     refresh();
     restorePosition();
     revealTreePath(path);
+    return result;
   } catch (error) {
-    if (token === task && error.name !== 'AbortError') flash(errorText(error), true);
+    if (token === task && error.name !== 'AbortError') reportError(error, path);
   } finally {
     if (token === task) {
       busy(null);
@@ -131,8 +152,10 @@ async function loadFiles(read) {
   engine.cancel();
   flash('');
   busy('readingFiles');
+  let name;
   try {
     const inputs = await read();
+    if (inputs.length === 1) name = inputs[0].name;
     if (token !== task) return;
     const entries = await engine.run('load', { inputs });
     if (token !== task) return;
@@ -152,7 +175,7 @@ async function loadFiles(read) {
       await selectClass(first, true);
     }
   } catch (error) {
-    if (token === task && error.name !== 'AbortError') flash(errorText(error), true);
+    if (token === task && error.name !== 'AbortError') reportError(error, name);
   } finally {
     if (token === task) busy(null);
   }
@@ -282,8 +305,7 @@ document.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     if (workspace.files.size) {
-      showExplorer(true);
-      $('search').focus();
+      showFileFilter();
     }
   }
 });
@@ -294,6 +316,7 @@ document.querySelectorAll('#langSwitch button').forEach((button) =>
   }),
 );
 setupWelcome();
+setupTheme();
 applyStatic();
 refresh();
 loadHighlighter(() => {

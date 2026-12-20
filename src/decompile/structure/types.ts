@@ -7,6 +7,7 @@ export interface LoopInfo {
   header: number;
   blocks: Set<number>;
   backSrcs: number[];
+  handlerBackEdge?: boolean;
 }
 
 export class RangeGroup {

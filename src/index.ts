@@ -5,7 +5,7 @@ import { parseClass } from './classfile/parser.js';
 import { enclosingClass, isAnonymousClass } from './classfile/names.js';
 import type { ClassFile } from './classfile/model.js';
 import { Ctx, DecompileOptions } from './decompile/context.js';
-import { generateClass, ClassSource } from './decompile/classgen/index.js';
+import { generateClass, ClassSource, type NestedSource } from './decompile/classgen/index.js';
 import {
   DiagnosticBag,
   diagnosticStatus,
@@ -15,6 +15,7 @@ import {
 } from './decompile/diagnostics.js';
 
 export type { DecompileOptions, ClassSource };
+export type { MethodLocation } from './decompile/classgen/method-locations.js';
 export type {
   DecompileDiagnostic,
   DecompileStatus,
@@ -137,13 +138,13 @@ export function createDecompiler(options: DecompileOptions = {}): Decompiler {
       collectOwn(cls, own);
       reachable.add(cls.name);
       for (const name of own) reachable.add(name);
-      const nested: string[] = [];
+      const nested: NestedSource[] = [];
       let nestedChars = 0;
       for (const child of children.get(cls.name) ?? []) {
-        const source = render(child, false, diagnostics).source;
+        const { source, methodLocations } = render(child, false, diagnostics);
         nestedChars += source.length;
         budget.previewOutput(nestedChars);
-        nested.push(source);
+        nested.push({ source, methodLocations });
       }
       const ctx = new Ctx(cls, classes, options, diagnostics, budget);
       return generateClass(ctx, cls, standalone, nested, own);

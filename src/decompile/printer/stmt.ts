@@ -5,6 +5,7 @@ import { prepareReturnValue } from '../java/expressions.js';
 import { forInitDeclOutside, forInitStr } from './loops.js';
 import { adaptLambdaTarget } from '../calls.js';
 import { Stmt } from '../../ast/ast.js';
+import { expressionType } from '../../ast/types.js';
 import {
   PREC,
   RenderCtx,
@@ -113,13 +114,25 @@ export function renderStmt(s: Stmt, rc: RenderCtx, indent: number): string[] {
     case 'switch': {
       const subj = exprStr(s.subject, rc, PREC.lambda);
       const lines = [line(`switch (${subj}) {`)];
+      const scopedCases =
+        s.scopedCases ||
+        s.cases.some((c) =>
+          c.body.some(
+            (st) =>
+              st.kind === 'local-decl' ||
+              (st.kind === 'expr' &&
+                st.expr.kind === 'assign-expr' &&
+                st.expr.target.kind === 'local' &&
+                !declaredNameOf(rc, st.expr.target.slot)),
+          ),
+        );
       for (const c of s.cases) {
         for (const l of c.labels)
           lines.push(line(`    ${caseLabel(l, !!s.enumMode || !!s.patternMode)}`));
         if (c.hasDefault) lines.push(line('    default:'));
-        if (s.scopedCases) lines.push(line('    {'));
+        if (scopedCases) lines.push(line('    {'));
         if (c.body.length) lines.push(...renderBlockOuter(c.body, rc, indent + 2));
-        if (s.scopedCases) lines.push(line('    }'));
+        if (scopedCases) lines.push(line('    }'));
       }
       lines.push(line('}'));
       return lines;
@@ -132,8 +145,12 @@ export function renderStmt(s: Stmt, rc: RenderCtx, indent: number): string[] {
             : 'return;',
         ),
       ];
-    case 'throw':
-      return [line(`throw ${exprStr(s.expr, rc, PREC.lambda)};`)];
+    case 'throw': {
+      const actual = expressionType(s.expr, (slot) => rc.declTypes?.get(slot));
+      const variable = actual?.kind === 'class' && rc.thrownVariables?.get(actual.name);
+      const expr = variable ? prepareReturnValue(s.expr, variable, rc.declTypes) : s.expr;
+      return [line(`throw ${exprStr(expr, rc, PREC.lambda)};`)];
+    }
     case 'break':
       return [line(s.label ? `break ${s.label};` : 'break;')];
     case 'continue':

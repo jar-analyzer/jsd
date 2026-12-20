@@ -1,4 +1,5 @@
 import { renderInitializer } from './initializer.js';
+import { hoistMethodLocals } from './members.js';
 import { annotatedType, declarationAnnotations } from '../type-annotations.js';
 import { annotationStr } from './annotations.js';
 import { enclosingClass, isAnonymousClass } from '../../classfile/names.js';
@@ -10,7 +11,13 @@ import { Expr, Stmt, walkStmt } from '../../ast/ast.js';
 import { resolveLambda } from '../lambdas.js';
 import { decompileMethod } from '../method.js';
 import { RenderCtx, renderStmts, renderStmtsHeader, typeStr } from '../printer/index.js';
-import { buildMethodSig, ctorHasOuterParam, safeSig, typeParamStr } from './methodsig.js';
+import {
+  anonymousBaseType,
+  buildMethodSig,
+  ctorHasOuterParam,
+  safeSig,
+  typeParamStr,
+} from './methodsig.js';
 import type { ClassGenerator } from './index.js';
 
 export const anonPart: ThisType<ClassGenerator> &
@@ -18,10 +25,16 @@ export const anonPart: ThisType<ClassGenerator> &
   buildAnonInfo(): void {
     const enclosing = this.cls.name;
     for (const [name, cf] of this.ctx.classes) {
-      if (!isAnonymousClass(cf) || enclosingClass(cf) !== enclosing) continue;
-      let superInternal = cf.interfaces[0] ?? cf.superName ?? 'java/lang/Object';
-      if (superInternal === 'java/lang/Object' && cf.interfaces.length > 0)
-        superInternal = cf.interfaces[0];
+      if (!isAnonymousClass(cf)) continue;
+      let parent = enclosingClass(cf);
+      const seen = new Set<string>();
+      while (parent && parent !== enclosing && !seen.has(parent)) {
+        seen.add(parent);
+        const owner = this.ctx.lookup(parent);
+        if (!owner || !isAnonymousClass(owner)) break;
+        parent = enclosingClass(owner);
+      }
+      if (parent !== enclosing) continue;
       const ctor = cf.methods.find((mm) => mm.name === '<init>');
       if (!ctor && cf.access & Acc.Synthetic) continue;
       const dropFirstArg = ctor ? ctorHasOuterParam(cf, ctor) : false;
@@ -140,15 +153,19 @@ export const anonPart: ThisType<ClassGenerator> &
         if (bodyInitializers.length && ctor) {
           const rc = this.methodRenderCtxFor(cf, ctor);
           rc.fieldValues = captureValues;
-          lines.push(...renderInitializer(bodyInitializers, rc, false));
+          lines.push(
+            ...renderInitializer(hoistMethodLocals(rc, ctor, bodyInitializers), rc, false),
+          );
         }
         for (const mm of cf.methods) {
           if (mm.name === '<clinit>') {
             const body = decompileMethod(this.ctx, cf, mm);
             if (body?.failed) throw new Error(body.failed);
             const stmts = body?.stmts.filter((s) => s.kind !== 'return') ?? [];
-            if (stmts.length)
-              lines.push(...renderInitializer(stmts, this.methodRenderCtxFor(cf, mm), true));
+            if (stmts.length) {
+              const rc = this.methodRenderCtxFor(cf, mm);
+              lines.push(...renderInitializer(hoistMethodLocals(rc, mm, stmts), rc, true));
+            }
             continue;
           }
           if (mm.name === '<init>' || mm.synthetic || (mm.access & 0x0040) !== 0) continue;
@@ -172,7 +189,10 @@ export const anonPart: ThisType<ClassGenerator> &
             );
             if (header) {
               if (mm.access & Acc.Native) lines.push(header + ';');
-              else if (body) lines.push(...renderStmtsHeader(header, body.stmts, mrc));
+              else if (body)
+                lines.push(
+                  ...renderStmtsHeader(header, hoistMethodLocals(mrc, mm, body.stmts), mrc),
+                );
             }
           } catch (e) {
             if (e instanceof DecompileLimitError) throw e;
@@ -190,8 +210,7 @@ export const anonPart: ThisType<ClassGenerator> &
         return lines;
       };
       this.anonClasses.set(name, {
-        superInternal,
-        dropFirstArg,
+        superType: anonymousBaseType(cf),
         captureFields,
         superArgIndices,
         renderMembers,
@@ -220,6 +239,7 @@ export const anonPart: ThisType<ClassGenerator> &
       nameResolver: this.nameResolver,
       lambdaResolver: (e) => resolveLambda(e, rc),
       scopes: [new Map()],
+      anonClasses: this.anonClasses,
       localClasses: this.localClasses,
     };
     const sig = buildMethodSig(this.ctx, cf, mm);

@@ -1,6 +1,8 @@
 import { describeClasses } from './class-index.js';
-import { decompileClassSetDetailed, parseClass } from './jsd.browser.js';
+import { decompileClassSetDetailed, parseClass, internal } from './jsd.browser.js';
 import { collectClasses } from './files.js';
+import { searchBatch } from './source-search.js';
+import { inspectClass } from './bytecode-model.js';
 
 self.onmessage = async ({ data }) => {
   try {
@@ -16,7 +18,11 @@ self.onmessage = async ({ data }) => {
         }
       }
       result = describeClasses(collectClasses(data.inputs, unzip), parseClass);
-    } else result = decompileClassSetDetailed(new Map(data.files));
+    } else if (data.action === 'inspect') {
+      result = inspectClass(data.bytes, { parseClass, internal });
+    } else if (data.action === 'search') {
+      result = searchBatch(data, decompileClassSetDetailed);
+    } else result = decompileClassSetDetailed(new Map(data.files), { methodLocations: true });
     const transfers =
       data.action === 'load' ? [...new Set(result.map(([, bytes]) => bytes.buffer))] : [];
     self.postMessage({ result }, transfers);

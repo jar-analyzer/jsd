@@ -82,7 +82,7 @@ export function detectTwr9(
     let frontier = new Set<number>();
     for (const b of bodyNodes) {
       for (const sc of state.cfg.blocks[b].succs) {
-        if (sc < 0 || bodyNodes.has(sc) || state.claimed[sc]) continue;
+        if (!nodes.has(sc) || bodyNodes.has(sc) || state.claimed[sc]) continue;
         if (state.cfg.blocks[sc].startPc < h1End) continue;
         if (state.isHandlerEntryPc(state.cfg.blocks[sc].startPc)) continue;
         if (state.cfg.blocks[sc].succs.length > 1) continue;
@@ -98,7 +98,7 @@ export function detectTwr9(
         if (state.sim.stmts[x].length !== 0) continue;
         tail.add(x);
         for (const sc of state.cfg.blocks[x].succs) {
-          if (sc < 0 || bodyNodes.has(sc) || tail.has(sc) || state.claimed[sc]) continue;
+          if (!nodes.has(sc) || bodyNodes.has(sc) || tail.has(sc) || state.claimed[sc]) continue;
           if (state.isHandlerEntryPc(state.cfg.blocks[sc].startPc)) continue;
           if (state.loops.has(sc)) continue;
           if (wctx.breakables.some((br) => br.continueTargets?.has(sc))) continue;

@@ -118,13 +118,17 @@ export class ConstantPool {
           break;
         case TAG.Module:
         case TAG.Package:
-          this.entries[i] = { tag: 19, nameIdx: r.u2() };
+          this.entries[i] = { tag, nameIdx: r.u2() };
           i++;
           break;
         default:
           throw new Error(`unknown constant pool tag ${tag} at index ${i}`);
       }
     }
+  }
+
+  snapshot(): (CpEntry | undefined)[] {
+    return this.entries.map((entry) => (entry.tag === 100 ? undefined : { ...entry }));
   }
 
   private e(i: number): CpEntry {

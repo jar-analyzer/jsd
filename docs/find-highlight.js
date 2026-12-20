@@ -3,8 +3,17 @@ export function clearMatches(root) {
   root.normalize();
 }
 
-export function highlightMatches(root, matches) {
+export function highlightMatches(root, matches, offset = 0) {
   clearMatches(root);
+  wrapTextRanges(root, matches, (i) => {
+    const mark = document.createElement('mark');
+    mark.className = 'find-match';
+    mark.dataset.hit = String(i + offset);
+    return mark;
+  });
+}
+
+export function wrapTextRanges(root, matches, create) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   let offset = 0;
@@ -23,9 +32,7 @@ export function highlightMatches(root, matches) {
       const from = Math.max(start, matches[i].start);
       const to = Math.min(end, matches[i].end);
       fragment.append(node.textContent.slice(position - start, from - start));
-      const mark = document.createElement('mark');
-      mark.className = 'find-match';
-      mark.dataset.hit = String(i);
+      const mark = create(i);
       mark.textContent = node.textContent.slice(from - start, to - start);
       fragment.append(mark);
       position = to;

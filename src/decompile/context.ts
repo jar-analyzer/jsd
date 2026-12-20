@@ -8,8 +8,23 @@ import type { JType } from '../classfile/types.js';
 import { parseFieldDescriptor, parseMethodDescriptor, parseSignature } from '../classfile/types.js';
 import type { LocalVarEntry } from '../classfile/model.js';
 
+function localAt(entries: LocalVarEntry[] | undefined, slot: number, pc: number) {
+  let live: LocalVarEntry | undefined;
+  let next: LocalVarEntry | undefined;
+  for (const e of entries ?? []) {
+    if (e.index !== slot) continue;
+    if (pc >= e.start && pc < e.start + e.length) {
+      if (!live || e.length < live.length) live = e;
+    } else if (e.start > pc && e.start - pc <= 4 && (!next || e.start < next.start)) {
+      next = e;
+    }
+  }
+  return live ?? next;
+}
+
 export interface DecompileOptions {
   javaFormat?: JavaFormatOptions;
+  methodLocations?: boolean;
   maxInputBytes?: number;
   maxTotalInputBytes?: number;
   maxClasses?: number;
@@ -273,17 +288,7 @@ export class Ctx {
   }
 
   slotType(m: MethodInfo, slot: number, pc: number): JType | undefined {
-    let best: LocalVarEntry | undefined;
-    let bestLen = Infinity;
-    for (const e of m.code?.localVars ?? []) {
-      if (e.index !== slot) continue;
-      const covers = pc >= e.start && pc < e.start + e.length;
-      const declBoundary = e.start >= pc && e.start - pc <= 4;
-      if ((covers || declBoundary) && e.length < bestLen) {
-        best = e;
-        bestLen = e.length;
-      }
-    }
+    const best = localAt(m.code?.localVars, slot, pc);
     if (!best) {
       if (m.code?.localVars.length) return undefined;
       let index = m.access & 0x0008 ? 0 : 1;
@@ -301,24 +306,9 @@ export class Ctx {
   }
 
   slotTypeGeneric(m: MethodInfo, slot: number, pc: number): JType | undefined {
-    let best: { name: string; descriptor: string } | undefined;
-    let bestLen = Infinity;
-    for (const e of m.code?.localVarTypes ?? []) {
-      if (e.index === slot && pc >= e.start && pc < e.start + e.length && e.length < bestLen) {
-        best = { name: e.name, descriptor: e.descriptor };
-        bestLen = e.length;
-      }
-    }
-    if (!best) {
-      let bestStart = -1;
-      for (const e of m.code?.localVarTypes ?? []) {
-        if (e.index === slot && e.start >= pc && e.start - pc <= 4 && e.start >= bestStart) {
-          best = { name: e.name, descriptor: e.descriptor };
-          bestStart = e.start;
-        }
-      }
-    }
-    if (best) {
+    const best = localAt(m.code?.localVarTypes, slot, pc);
+    const local = best && localAt(m.code?.localVars, slot, pc);
+    if (best && (!local || (best.start === local.start && best.length === local.length))) {
       try {
         const sig = parseSignature(best.descriptor);
         if (sig && 'kind' in sig) return sig;

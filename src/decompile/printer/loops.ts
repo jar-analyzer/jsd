@@ -13,10 +13,11 @@ export function forInitDeclOutside(s: Stmt, rc: RenderCtx): string | null {
   const existing0 = declaredNameOf(rc, slot);
   if (existing0 !== undefined && existing0 === targetName) return null;
   const t = declarationType(rc, slot, s.expr.expr);
-  declareSlot(rc, slot, targetName, t);
+  const name = outerNameClash(rc, slot, targetName) ? uniqueName(rc, targetName) : targetName;
+  declareSlot(rc, slot, name, t);
   if (t)
-    return `${typeStr(t, rc)} ${targetName} = ${exprStr(declarationValue(s.expr.expr, t), rc, PREC.lambda)};`;
-  return `${targetName} = ${exprStr(s.expr.expr, rc, PREC.lambda)};`;
+    return `${typeStr(t, rc)} ${name} = ${exprStr(declarationValue(s.expr.expr, t), rc, PREC.lambda)};`;
+  return `${name} = ${exprStr(s.expr.expr, rc, PREC.lambda)};`;
 }
 
 export function forInitStr(s: Stmt, rc: RenderCtx, noDeclare = false): string {

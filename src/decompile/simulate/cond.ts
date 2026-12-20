@@ -1,4 +1,5 @@
 import { Expr } from '../../ast/ast.js';
+import { expressionType } from '../../ast/types.js';
 import { Instr } from '../../bytecode/decode.js';
 import type { ExprStack } from './stack.js';
 import { cmpOp, isBoolConst, safeMethodDesc, PRIM_BOOL, INT0, NULLC } from './helpers.js';
@@ -100,6 +101,10 @@ export const condPart: ThisType<Simulator> & Pick<Simulator, 'buildCond' | 'isBo
       return t?.kind === 'prim' && t.name === 'boolean';
     }
     if (e.kind === 'instanceof') return true;
+    if (e.kind === 'array-load') {
+      const type = expressionType(e);
+      return type?.kind === 'prim' && type.name === 'boolean';
+    }
     if (e.kind === 'unary' && e.op === '!') return true;
     if (e.kind === 'field-get') {
       const t = e.jtype;

@@ -1,7 +1,10 @@
 import { renderInitializer } from './initializer.js';
+import { typeKey } from '../context.js';
 import { recoverInnerAccessor } from '../accessors.js';
 import { annotatedType, declarationAnnotations } from '../type-annotations.js';
 import { javaLiteral } from '../printer/literals.js';
+import { separateNamedLocals } from '../patterns/hoist.js';
+import { uniqueName } from '../java/scope.js';
 import { Stmt, walkStmt } from '../../ast/ast.js';
 import { Acc, FieldInfo, MethodInfo } from '../../classfile/model.js';
 import {
@@ -67,6 +70,70 @@ function readExpectsBool(
     fieldIsBoolean: (owner, name) => isPrimBoolT(ctx.fieldTypeInfo(owner, name)),
     ctorParamBoolean: () => false,
   });
+}
+
+export function hoistMethodLocals(rc: RenderCtx, m: MethodInfo, stmts: Stmt[]): Stmt[] {
+  const catchNames = new Set<string>();
+  for (const stmt of stmts)
+    walkStmt(stmt, (s) => {
+      if (s.kind === 'try')
+        for (const c of s.catches)
+          if (c.varSlot !== undefined && c.varName) catchNames.add(`${c.varSlot}:${c.varName}`);
+    });
+  const lvtNames = new Map<number, Set<string>>();
+  for (const lv of m.code?.localVars ?? []) {
+    if (catchNames.has(`${lv.index}:${lv.name}`)) continue;
+    let names = lvtNames.get(lv.index);
+    if (!names) lvtNames.set(lv.index, (names = new Set()));
+    names.add(lv.name);
+  }
+  const aliases = separateNamedLocals(stmts, lvtNames, rc.declared);
+  for (const [slot, origin] of aliases) {
+    const entry = m.code?.localVars.find(
+      (lv) => lv.index === origin.slot && lv.name === origin.name,
+    );
+    if (!entry) continue;
+    const type = rc.ctx.slotTypeGeneric(m, origin.slot, entry.start);
+    if (type) rc.slotTypes.set(slot, type);
+    rc.slotNames.set(slot, origin.name);
+  }
+  const hoistable = (slot: number): boolean => {
+    if (rc.declared.has(slot)) return false;
+    if (slot >= 1000) return true;
+    const names = lvtNames.get(slot);
+    return !names || names.size <= 1;
+  };
+  markExternalForDecls(stmts);
+  const hoisted = hoistWideScopeLocals(
+    stmts,
+    (slot) => {
+      if (aliases.has(slot)) return rc.slotTypes.get(slot);
+      const names = lvtNames.get(slot);
+      const entries = m.code?.localVars.filter(
+        (entry) => entry.index === slot && names?.has(entry.name),
+      );
+      if (!entries?.length) return declTypeOf(rc.ctx, m, slot, stmts, rc.slotTypes.get(slot));
+      const type = rc.ctx.slotTypeGeneric(m, slot, entries[0].start);
+      if (
+        (type?.kind === 'typevar' || type?.kind === 'array') &&
+        !m.code?.localVars.some((entry) => entry.index === slot && !names?.has(entry.name)) &&
+        entries.every((entry) => {
+          const other = rc.ctx.slotTypeGeneric(m, slot, entry.start);
+          return other && typeKey(other) === typeKey(type);
+        })
+      )
+        return type;
+      return parseFieldDescriptor(entries[0].descriptor);
+    },
+    hoistable,
+  );
+  for (const d of hoisted.decls) {
+    if (d.kind !== 'local-decl' || d.slot === undefined) continue;
+    d.name = uniqueName(rc, d.name);
+    rc.scopes[0].set(d.slot, d.name);
+    rc.declared.add(d.slot);
+  }
+  return [...hoisted.decls, ...stmts];
 }
 
 export const membersPart: ThisType<ClassGenerator> &
@@ -191,6 +258,7 @@ export const membersPart: ThisType<ClassGenerator> &
       if (!body) return;
       if (body.failed) {
         this.out.push('    /* <clinit> failed: ' + body.failed + ' */');
+        this.methodMarks?.add(m, this.out.length, 4, 6);
         this.out.push('    static {');
         this.out.push('        /* decompilation failed');
         this.out.push('       ' + (body.disasm ?? '').split('\n').join('\n           '));
@@ -201,8 +269,10 @@ export const membersPart: ThisType<ClassGenerator> &
       let stmts = this.filterClinit(body.stmts);
       if (stmts.length && stmts[stmts.length - 1].kind === 'return') stmts = stmts.slice(0, -1);
       if (!stmts.length) return;
-      const clrc = this.methodRenderCtx(m);
+      const clrc = this.methodRenderCtx(m, stmts);
+      stmts = hoistMethodLocals(clrc, m, stmts);
       clrc.scopes.push(new Map());
+      this.methodMarks?.add(m, this.out.length + 1, 4, 6);
       this.out.push(
         ...renderInitializer(stmts, clrc, true).map((line) => (line ? '    ' + line : '')),
       );
@@ -215,24 +285,28 @@ export const membersPart: ThisType<ClassGenerator> &
       const s = annotationStr(ann, this);
       if (s) this.out.push('    ' + s);
     }
-    const header = this.methodHeader(m, sig, paramRc);
+    const { header, offset, length } = this.methodHeader(m, sig, paramRc);
+    const declare = (suffix: string) => {
+      this.methodMarks?.add(m, this.out.length, 4 + offset, length);
+      this.out.push(`    ${header}${suffix}`);
+    };
     const isAbstract = (m.access & Acc.Abstract) !== 0 || (m.access & Acc.Native) !== 0 || !m.code;
     if (isAbstract) {
       const defaultValue = m.annotationDefault
         ? ` default ${annValStr(m.annotationDefault, this)}`
         : '';
-      this.out.push(`    ${header}${defaultValue};`);
+      declare(`${defaultValue};`);
       this.out.push('');
       return;
     }
     const body = decompileMethod(this.ctx, this.cls, m);
     if (!body) {
-      this.out.push(`    ${header};`);
+      declare(';');
       this.out.push('');
       return;
     }
     if (body.failed) {
-      this.out.push(`    ${header} {`);
+      declare(' {');
       this.out.push('        /* METHOD BODY DECOMPILATION FAILED: ' + body.failed);
       this.out.push('           ' + (body.disasm ?? '').split('\n').join('\n           '));
       this.out.push('        */');
@@ -279,43 +353,7 @@ export const membersPart: ThisType<ClassGenerator> &
       return;
     }
     const mrc0 = this.methodRenderCtx(m, stmts);
-    const catchNames = new Set<string>();
-    for (const stmt of stmts)
-      walkStmt(stmt, (s) => {
-        if (s.kind === 'try')
-          for (const c of s.catches)
-            if (c.varSlot !== undefined && c.varName) catchNames.add(`${c.varSlot}:${c.varName}`);
-      });
-    const lvtNames = new Map<number, Set<string>>();
-    for (const lv of m.code?.localVars ?? []) {
-      if (catchNames.has(`${lv.index}:${lv.name}`)) continue;
-      let names = lvtNames.get(lv.index);
-      if (!names) lvtNames.set(lv.index, (names = new Set()));
-      names.add(lv.name);
-    }
-    const hoistable = (slot: number): boolean => {
-      if (mrc0.declared.has(slot)) return false;
-      if (slot >= 1000) return true;
-      const names = lvtNames.get(slot);
-      return !names || names.size <= 1;
-    };
-    markExternalForDecls(stmts);
-    const hoisted = hoistWideScopeLocals(
-      stmts,
-      (slot) => {
-        const names = lvtNames.get(slot);
-        const lv = m.code?.localVars.find(
-          (entry) => entry.index === slot && names?.has(entry.name),
-        );
-        return lv
-          ? parseFieldDescriptor(lv.descriptor)
-          : declTypeOf(this.ctx, m, slot, stmts, mrc0.slotTypes.get(slot));
-      },
-      hoistable,
-    );
-    if (hoisted.decls.length) {
-      stmts = [...hoisted.decls, ...stmts];
-    }
+    stmts = hoistMethodLocals(mrc0, m, stmts);
     if (m.name === '<init>' && this.cls.majorVersion < 69) {
       const superIdx = stmts.findIndex(
         (st) =>
@@ -333,13 +371,17 @@ export const membersPart: ThisType<ClassGenerator> &
       stmts = stmts.filter((st) => {
         if (st.kind !== 'expr') return true;
         const e = st.expr;
+        const target = e.kind === 'assign-expr' ? e.target : undefined;
         if (
           e.kind === 'assign-expr' &&
-          e.target.kind === 'field' &&
-          e.target.owner === this.cls.name &&
-          e.target.name === 'this$0' &&
+          target?.kind === 'field' &&
+          target.owner === this.cls.name &&
+          target.target?.kind === 'this' &&
+          target.name.startsWith('this$') &&
+          e.expr.kind === 'local' &&
+          e.expr.slot === 1 &&
           this.cls.fields.some(
-            (f) => f.name === 'this$0' && (f.synthetic || f.access & Acc.Synthetic),
+            (f) => f.name === target.name && (f.synthetic || f.access & Acc.Synthetic),
           )
         )
           return false;
@@ -368,11 +410,7 @@ export const membersPart: ThisType<ClassGenerator> &
     }
     const mrc = mrc0;
     mrc.scopes.push(new Map());
-    for (const [slot, name] of hoisted.declared) {
-      mrc.scopes[0].set(slot, name);
-      mrc.declared.add(slot);
-    }
-    this.out.push(`    ${header} {`);
+    declare(' {');
     this.out.push(...renderStmts(stmts, mrc, 2));
     this.out.push('    }');
     this.out.push('');
@@ -424,7 +462,7 @@ export const membersPart: ThisType<ClassGenerator> &
     });
   },
 
-  methodHeader(m: MethodInfo, sig: MethodSigInfo, rc: RenderCtx): string {
+  methodHeader(m: MethodInfo, sig: MethodSigInfo, rc: RenderCtx) {
     const a = m.access;
     const mods: string[] = [];
     const isCtor = m.name === '<init>';
@@ -468,13 +506,11 @@ export const membersPart: ThisType<ClassGenerator> &
         )
         .join(', ')}>`;
     }
-    if (isCtor) {
-      const ctorName = this.memberName(simpleOf(this.ctx.className(this.cls.name)));
-      header += `${header ? ' ' : ''}${ctorName}`;
-    } else {
-      const ret = sig.ret;
-      header += `${header ? ' ' : ''}${typeStr(ret, rc)} ${m.name}`;
-    }
+    const name = isCtor ? this.memberName(simpleOf(this.ctx.className(this.cls.name))) : m.name;
+    header += header ? ' ' : '';
+    if (!isCtor) header += `${typeStr(sig.ret, rc)} `;
+    const offset = header.length;
+    header += name;
     const params = sig.params;
     header += `(${sig.receiver ? `${typeStr(sig.receiver, rc)} ${sig.receiverName}${params.length ? ', ' : ''}` : ''}${params
       .map((p, i) => {
@@ -491,7 +527,7 @@ export const membersPart: ThisType<ClassGenerator> &
     if (sig.thrown.length) {
       header += ` throws ${sig.thrown.map((t) => typeStr(t, rc)).join(', ')}`;
     }
-    return header;
+    return { header, offset, length: name.length };
   },
 
   methodRenderCtx(m: MethodInfo, stmts?: Stmt[]): RenderCtx {
@@ -510,8 +546,14 @@ export const membersPart: ThisType<ClassGenerator> &
     };
     const sig = this.methodSignature(m);
     rc.returnType = sig.ret;
+    for (const thrown of sig.thrown) {
+      if (thrown.kind !== 'typevar') continue;
+      const bound = sig.typeParams.find((param) => param.name === thrown.name)?.classBound;
+      if (bound?.kind === 'class') (rc.thrownVariables ??= new Map()).set(bound.name, thrown);
+    }
     if (innerStripCtor(m, this.cls)) {
       const outer = parseMethodDescriptor(m.descriptor).params[0];
+      if (outer.kind === 'class') rc.outerParameter = outer.name;
       const name = `${typeStr(outer, rc)}.this`;
       rc.slotNames.set(1, name);
       rc.declared.add(1);
